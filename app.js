@@ -851,7 +851,7 @@ function createOrderCard(order) {
     }
     ${
       order.additionalNotes
-        ? `<div class="order-detail-line"><strong>Notes:</strong> ${escapeHtml(order.additionalNotes)}</div>`
+        ? `<div class="order-notes-highlight"><strong>📝 Additional Notes</strong>${escapeHtml(order.additionalNotes)}</div>`
         : ""
     }
 

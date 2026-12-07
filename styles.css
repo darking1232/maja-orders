@@ -846,6 +846,27 @@ textarea:focus {
   color: var(--text-dark);
 }
 
+.order-notes-highlight {
+  background: #FEF3C7;
+  border: 1.5px solid #F59E0B;
+  border-left-width: 5px;
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #78350F;
+  line-height: 1.45;
+}
+
+.order-notes-highlight strong {
+  color: #92400E;
+  text-transform: uppercase;
+  font-size: 0.78rem;
+  letter-spacing: 0.03em;
+  display: block;
+  margin-bottom: 2px;
+}
+
 .order-actions {
   display: flex;
   flex-wrap: wrap;
