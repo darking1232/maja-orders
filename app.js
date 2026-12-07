@@ -430,6 +430,10 @@ async function handleFormSubmit(e) {
     deliveryAddressInput.focus();
     return;
   }
+  if (!paymentStatus) {
+    showToast("Please select Paid or Not Yet Paid.");
+    return;
+  }
 
   const editingId = editingOrderIdInput.value;
   const existingOrder = editingId ? orders.find((o) => o.id === editingId) : null;
@@ -534,7 +538,6 @@ function resetForm() {
   addOrderItemRow();
 
   setSelectedRadio("fulfillmentType", "Pickup");
-  setSelectedRadio("paymentStatus", "Not Yet Paid");
   updateAddressVisibility();
   orderDateInput.value = toLocalDateStr(today);
 }
