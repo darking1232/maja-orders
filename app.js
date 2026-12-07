@@ -22,16 +22,24 @@ const ALLOWED_EMAILS = [
   "glemorjoaquin@gmail.com",
   "antonetteespenilla123@gmail.com"
 ];
-const MAJA_CHOICES = [
-  "Medium Creamy Maja Sarap with Cheese",
-  "Large Creamy Maja Sarap with Cheese",
-  "Medium Ube Maja Sarap with Cheese",
-  "Large Ube Maja Sarap with Cheese",
-  "Medium Maja with Budbud",
-  "Large Maja with Budbud",
-  "Medium Ube Maja Sarap with Budbud",
-  "Large Ube Maja Sarap with Budbud"
-];
+const MAJA_PRICES = {
+  "Medium Creamy Maja Sarap with Cheese": 379,
+  "Large Creamy Maja Sarap with Cheese": 579,
+  "Medium Ube Maja Sarap with Cheese": 429,
+  "Large Ube Maja Sarap with Cheese": 629,
+  "Medium Maja with Budbud": 399,
+  "Large Maja with Budbud": 579,
+  "Medium Ube Maja Sarap with Budbud": 449,
+  "Large Ube Maja Sarap with Budbud": 649
+};
+
+const TOPPING_PRICES = {
+  "Additional Cheese": 59,
+  "Additional Budbud": 69,
+  "Additional Corn": 39
+};
+
+const MAJA_CHOICES = Object.keys(MAJA_PRICES);
 
 const ORDER_STATUSES = [
   "NEW ORDER",
@@ -58,6 +66,11 @@ let db = null;
 let auth = null;
 let unsubscribeOrders = null;
 let isDemoMode = false;
+
+let salesPeriod = "all";
+let revenueChartInstance = null;
+let bestSellersChartInstance = null;
+let paymentSplitChartInstance = null;
 
 // ==================== DOM ELEMENTS ====================
 const connectionBanner = document.getElementById("connectionBanner");
@@ -92,6 +105,26 @@ const deliveryAddressInput = document.getElementById("deliveryAddress");
 const deliveryLandmarkInput = document.getElementById("deliveryLandmark");
 const paymentRadios = document.querySelectorAll('input[name="paymentStatus"]');
 const additionalNotesInput = document.getElementById("additionalNotes");
+const toppingCheckboxes = document.querySelectorAll('input[name="additionalToppings"]');
+const orderTotalPreview = document.getElementById("orderTotalPreview");
+
+// Sales Summary
+const salesPeriodPills = document.querySelectorAll("[data-period]");
+const customDateBar = document.getElementById("customDateBar");
+const salesFromDateInput = document.getElementById("salesFromDate");
+const salesToDateInput = document.getElementById("salesToDate");
+const downloadSummaryBtn = document.getElementById("downloadSummaryBtn");
+const kpiRevenue = document.getElementById("kpiRevenue");
+const kpiRevenueSub = document.getElementById("kpiRevenueSub");
+const kpiOrdersCount = document.getElementById("kpiOrdersCount");
+const kpiOrdersSub = document.getElementById("kpiOrdersSub");
+const kpiItemsCount = document.getElementById("kpiItemsCount");
+const kpiToppingsSub = document.getElementById("kpiToppingsSub");
+const kpiBestSeller = document.getElementById("kpiBestSeller");
+const kpiBestSellerSub = document.getElementById("kpiBestSellerSub");
+const flavorLeaderboard = document.getElementById("flavorLeaderboard");
+const fulfillmentBreakdown = document.getElementById("fulfillmentBreakdown");
+const toppingsBreakdown = document.getElementById("toppingsBreakdown");
 
 // Calendar
 const todayBtn = document.getElementById("todayBtn");
@@ -112,6 +145,8 @@ const confirmModalMessage = document.getElementById("confirmModalMessage");
 const confirmModalCancelBtn = document.getElementById("confirmModalCancelBtn");
 const confirmModalConfirmBtn = document.getElementById("confirmModalConfirmBtn");
 const downloadBackupBtn = document.getElementById("downloadBackupBtn");
+const storageUsageText = document.getElementById("storageUsageText");
+const storageProgressFill = document.getElementById("storageProgressFill");
 
 let pendingConfirmAction = null;
 let confirmStep = 0;
@@ -124,6 +159,7 @@ function init() {
   setupAuthForm();
   setupForm();
   setupCalendarControls();
+  setupSalesControls();
   setupConfirmModal();
   setupBackupButton();
   initDataStore();
@@ -297,6 +333,8 @@ function switchTab(tabName) {
   if (tabName === "calendar") {
     renderCalendar();
     renderSelectedDayOrders();
+  } else if (tabName === "sales") {
+    renderSalesSummary();
   }
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -320,6 +358,10 @@ function setupForm() {
     radio.addEventListener("change", updateAddressVisibility);
   });
 
+  toppingCheckboxes.forEach((cb) => {
+    cb.addEventListener("change", updateOrderTotalPreview);
+  });
+
   cancelEditBtn.addEventListener("click", resetForm);
 
   orderForm.addEventListener("submit", handleFormSubmit);
@@ -335,10 +377,13 @@ function addOrderItemRow(selectedItem = MAJA_CHOICES[0], qty = 1) {
   MAJA_CHOICES.forEach((choice) => {
     const opt = document.createElement("option");
     opt.value = choice;
-    opt.textContent = choice;
-    if (choice === selectedItem) opt.selected = true;
+    opt.textContent = `${choice} (₱${MAJA_PRICES[choice]})`;
+    if (choice.toLowerCase() === String(selectedItem || "").toLowerCase()) {
+      opt.selected = true;
+    }
     select.appendChild(opt);
   });
+  select.addEventListener("change", updateOrderTotalPreview);
 
   const qtyInput = document.createElement("input");
   qtyInput.type = "number";
@@ -347,6 +392,7 @@ function addOrderItemRow(selectedItem = MAJA_CHOICES[0], qty = 1) {
   qtyInput.max = "99";
   qtyInput.value = String(qty);
   qtyInput.setAttribute("aria-label", "Quantity");
+  qtyInput.addEventListener("input", updateOrderTotalPreview);
 
   const removeBtn = document.createElement("button");
   removeBtn.type = "button";
@@ -358,6 +404,7 @@ function addOrderItemRow(selectedItem = MAJA_CHOICES[0], qty = 1) {
     if (orderItemsContainer.children.length > 1) {
       row.remove();
       updateRemoveButtonsVisibility();
+      updateOrderTotalPreview();
     }
   });
 
@@ -366,6 +413,7 @@ function addOrderItemRow(selectedItem = MAJA_CHOICES[0], qty = 1) {
   row.appendChild(removeBtn);
   orderItemsContainer.appendChild(row);
   updateRemoveButtonsVisibility();
+  updateOrderTotalPreview();
 }
 
 function updateRemoveButtonsVisibility() {
@@ -411,6 +459,12 @@ async function handleFormSubmit(e) {
     qty: Math.max(1, parseInt(row.querySelector(".item-qty").value, 10) || 1)
   }));
 
+  const toppings = Array.from(toppingCheckboxes)
+    .filter((cb) => cb.checked)
+    .map((cb) => cb.value);
+
+  const totalAmount = calculateOrderTotal(items, toppings);
+
   if (!customerName) {
     showToast("Please enter the customer's name.");
     customerNameInput.focus();
@@ -449,6 +503,8 @@ async function handleFormSubmit(e) {
     customerName,
     contactNumber,
     items,
+    toppings,
+    totalAmount,
     fulfillmentType,
     orderDate,
     orderTime,
@@ -547,9 +603,14 @@ function resetForm() {
   orderItemsContainer.innerHTML = "";
   addOrderItemRow();
 
+  toppingCheckboxes.forEach((cb) => {
+    cb.checked = false;
+  });
+
   setSelectedRadio("fulfillmentType", "Pickup");
   updateAddressVisibility();
   orderDateInput.value = toLocalDateStr(today);
+  updateOrderTotalPreview();
 }
 
 function startEditOrder(order) {
@@ -566,6 +627,12 @@ function startEditOrder(order) {
     ? order.items
     : [{ name: MAJA_CHOICES[0], qty: 1 }];
   items.forEach((item) => addOrderItemRow(item.name, item.qty));
+
+  const savedToppings = Array.isArray(order.toppings) ? order.toppings : [];
+  toppingCheckboxes.forEach((cb) => {
+    cb.checked = savedToppings.includes(cb.value);
+  });
+  updateOrderTotalPreview();
 
   setSelectedRadio("fulfillmentType", order.fulfillmentType || "Pickup");
   updateAddressVisibility();
@@ -727,6 +794,9 @@ function createOrderCard(order) {
     .map((item) => `<li><strong>${item.qty}×</strong> ${escapeHtml(item.name)}</li>`)
     .join("");
 
+  const toppingsList = Array.isArray(order.toppings) ? order.toppings : [];
+  const orderTotal = getOrderTotal(order);
+
   const statusOptionsHtml = ORDER_STATUSES.map(
     (s) => `<option value="${escapeHtml(s)}" ${s === status ? "selected" : ""}>${escapeHtml(s)}</option>`
   ).join("");
@@ -761,6 +831,13 @@ function createOrderCard(order) {
     </div>
 
     <ul class="order-items-list">${itemsHtml}</ul>
+
+    ${
+      toppingsList.length > 0
+        ? `<div class="order-detail-line"><strong>Toppings:</strong> ${escapeHtml(toppingsList.join(", "))}</div>`
+        : ""
+    }
+    <div class="order-detail-line"><strong>Total:</strong> ${formatPeso(orderTotal)}${isDelivery ? " <span class=\"optional-tag\">(Delivery fee not yet included)</span>" : ""}</div>
 
     ${
       isDelivery && order.deliveryAddress
@@ -995,10 +1072,566 @@ function setupBackupButton() {
   });
 }
 
+// ==================== PRICING HELPERS ====================
+function getMajaUnitPrice(name) {
+  if (MAJA_PRICES[name] !== undefined) return MAJA_PRICES[name];
+  const lower = String(name || "").toLowerCase();
+  const matchedKey = MAJA_CHOICES.find((k) => k.toLowerCase() === lower);
+  return matchedKey ? MAJA_PRICES[matchedKey] : 0;
+}
+
+function getNormalizedMajaName(name) {
+  if (MAJA_PRICES[name] !== undefined) return name;
+  const lower = String(name || "").toLowerCase();
+  return MAJA_CHOICES.find((k) => k.toLowerCase() === lower) || name;
+}
+
+function calculateOrderTotal(items = [], toppings = []) {
+  const itemsSum = items.reduce(
+    (sum, item) => sum + getMajaUnitPrice(item.name) * (Number(item.qty) || 1),
+    0
+  );
+  const toppingsSum = toppings.reduce((sum, t) => sum + (TOPPING_PRICES[t] || 0), 0);
+  return itemsSum + toppingsSum;
+}
+
+function getOrderTotal(order) {
+  if (typeof order.totalAmount === "number" && !Number.isNaN(order.totalAmount)) {
+    return order.totalAmount;
+  }
+  return calculateOrderTotal(order.items || [], order.toppings || []);
+}
+
+function updateOrderTotalPreview() {
+  if (!orderTotalPreview) return;
+  const items = Array.from(orderItemsContainer.querySelectorAll(".order-item-row")).map((row) => ({
+    name: row.querySelector(".item-select").value,
+    qty: Math.max(1, parseInt(row.querySelector(".item-qty").value, 10) || 1)
+  }));
+  const toppings = Array.from(toppingCheckboxes)
+    .filter((cb) => cb.checked)
+    .map((cb) => cb.value);
+  orderTotalPreview.textContent = formatPeso(calculateOrderTotal(items, toppings));
+}
+
+function formatPeso(amount) {
+  return `₱${Number(amount || 0).toLocaleString("en-PH")}`;
+}
+
+// ==================== SALES SUMMARY LOGIC ====================
+function setupSalesControls() {
+  const todayStr = toLocalDateStr(new Date());
+  if (salesFromDateInput && !salesFromDateInput.value) salesFromDateInput.value = todayStr;
+  if (salesToDateInput && !salesToDateInput.value) salesToDateInput.value = todayStr;
+
+  salesPeriodPills.forEach((pill) => {
+    pill.addEventListener("click", () => {
+      salesPeriod = pill.dataset.period;
+      salesPeriodPills.forEach((p) => p.classList.toggle("active", p === pill));
+      if (customDateBar) {
+        customDateBar.classList.toggle("hidden", salesPeriod !== "custom");
+      }
+      renderSalesSummary();
+    });
+  });
+
+  if (salesFromDateInput) {
+    salesFromDateInput.addEventListener("change", () => {
+      if (salesToDateInput && salesToDateInput.value < salesFromDateInput.value) {
+        salesToDateInput.value = salesFromDateInput.value;
+      }
+      if (salesPeriod === "custom") renderSalesSummary();
+    });
+  }
+
+  if (salesToDateInput) {
+    salesToDateInput.addEventListener("change", () => {
+      if (salesFromDateInput && salesFromDateInput.value > salesToDateInput.value) {
+        salesFromDateInput.value = salesToDateInput.value;
+      }
+      if (salesPeriod === "custom") renderSalesSummary();
+    });
+  }
+
+  if (downloadSummaryBtn) {
+    downloadSummaryBtn.addEventListener("click", downloadSalesSummaryCsv);
+  }
+}
+
+function filterOrdersByPeriod(list, period) {
+  const active = list.filter((o) => (o.orderStatus || "NEW ORDER") !== "Cancel");
+  if (period === "all") return active;
+
+  const now = new Date();
+  const todayStr = toLocalDateStr(now);
+
+  if (period === "today") {
+    return active.filter((o) => o.orderDate === todayStr);
+  }
+
+  if (period === "yesterday") {
+    const yest = new Date(now);
+    yest.setDate(now.getDate() - 1);
+    const yestStr = toLocalDateStr(yest);
+    return active.filter((o) => o.orderDate === yestStr);
+  }
+
+  if (period === "week") {
+    const startOfWeek = new Date(now);
+    startOfWeek.setDate(now.getDate() - now.getDay());
+    const endOfWeek = new Date(startOfWeek);
+    endOfWeek.setDate(startOfWeek.getDate() + 6);
+    const startStr = toLocalDateStr(startOfWeek);
+    const endStr = toLocalDateStr(endOfWeek);
+    return active.filter((o) => o.orderDate >= startStr && o.orderDate <= endStr);
+  }
+
+  if (period === "last-week") {
+    const startOfLastWeek = new Date(now);
+    startOfLastWeek.setDate(now.getDate() - now.getDay() - 7);
+    const endOfLastWeek = new Date(startOfLastWeek);
+    endOfLastWeek.setDate(startOfLastWeek.getDate() + 6);
+    const startStr = toLocalDateStr(startOfLastWeek);
+    const endStr = toLocalDateStr(endOfLastWeek);
+    return active.filter((o) => o.orderDate >= startStr && o.orderDate <= endStr);
+  }
+
+  if (period === "month") {
+    const monthPrefix = todayStr.slice(0, 7);
+    return active.filter((o) => (o.orderDate || "").startsWith(monthPrefix));
+  }
+
+  if (period === "last-month") {
+    const lastMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const monthPrefix = toLocalDateStr(lastMonthDate).slice(0, 7);
+    return active.filter((o) => (o.orderDate || "").startsWith(monthPrefix));
+  }
+
+  if (period === "custom") {
+    const fromStr = salesFromDateInput?.value || "";
+    const toStr = salesToDateInput?.value || fromStr;
+    if (!fromStr && !toStr) return active;
+    return active.filter((o) => {
+      if (!o.orderDate) return false;
+      if (fromStr && o.orderDate < fromStr) return false;
+      if (toStr && o.orderDate > toStr) return false;
+      return true;
+    });
+  }
+
+  return active;
+}
+
+function renderSalesSummary() {
+  const periodOrders = filterOrdersByPeriod(orders, salesPeriod);
+
+  let totalRevenue = 0;
+  let paidRevenue = 0;
+  let unpaidRevenue = 0;
+  let pickupCount = 0;
+  let deliveryCount = 0;
+  let totalTrays = 0;
+  let totalToppingsCount = 0;
+
+  const flavorStats = {};
+  MAJA_CHOICES.forEach((choice) => {
+    flavorStats[choice] = { name: choice, qty: 0, revenue: 0 };
+  });
+
+  const toppingStats = {};
+  Object.keys(TOPPING_PRICES).forEach((t) => {
+    toppingStats[t] = { name: t, qty: 0, revenue: 0 };
+  });
+
+  const revenueByDate = new Map();
+
+  periodOrders.forEach((order) => {
+    const orderTotal = getOrderTotal(order);
+    totalRevenue += orderTotal;
+    if (order.paymentStatus === "Paid") {
+      paidRevenue += orderTotal;
+    } else {
+      unpaidRevenue += orderTotal;
+    }
+
+    if (order.fulfillmentType === "Delivery") deliveryCount += 1;
+    else pickupCount += 1;
+
+    (order.items || []).forEach((item) => {
+      const qty = Number(item.qty) || 1;
+      const normName = getNormalizedMajaName(item.name);
+      totalTrays += qty;
+      if (!flavorStats[normName]) {
+        flavorStats[normName] = { name: normName, qty: 0, revenue: 0 };
+      }
+      flavorStats[normName].qty += qty;
+      flavorStats[normName].revenue += getMajaUnitPrice(normName) * qty;
+    });
+
+    (order.toppings || []).forEach((t) => {
+      totalToppingsCount += 1;
+      if (toppingStats[t]) {
+        toppingStats[t].qty += 1;
+        toppingStats[t].revenue += TOPPING_PRICES[t] || 0;
+      }
+    });
+
+    if (order.orderDate) {
+      revenueByDate.set(order.orderDate, (revenueByDate.get(order.orderDate) || 0) + orderTotal);
+    }
+  });
+
+  const rankedFlavors = Object.values(flavorStats).sort((a, b) => b.qty - a.qty || b.revenue - a.revenue);
+  const topFlavor = rankedFlavors[0];
+
+  // Update KPI cards
+  kpiRevenue.textContent = formatPeso(totalRevenue);
+  kpiRevenueSub.textContent = `Paid: ${formatPeso(paidRevenue)} • Unpaid: ${formatPeso(unpaidRevenue)}`;
+  kpiOrdersCount.textContent = String(periodOrders.length);
+  kpiOrdersSub.textContent = `${pickupCount} Pickup • ${deliveryCount} Delivery`;
+  kpiItemsCount.textContent = String(totalTrays);
+  kpiToppingsSub.textContent = `${totalToppingsCount} extra ${totalToppingsCount === 1 ? "topping" : "toppings"}`;
+
+  if (topFlavor && topFlavor.qty > 0) {
+    kpiBestSeller.textContent = topFlavor.name;
+    kpiBestSellerSub.textContent = `${topFlavor.qty} sold (${formatPeso(topFlavor.revenue)})`;
+  } else {
+    kpiBestSeller.textContent = "—";
+    kpiBestSellerSub.textContent = "No sales in this period";
+  }
+
+  renderFlavorLeaderboard(rankedFlavors);
+  renderMiniBreakdowns(pickupCount, deliveryCount, toppingStats);
+  renderSalesCharts(revenueByDate, rankedFlavors, paidRevenue, unpaidRevenue);
+}
+
+function renderFlavorLeaderboard(rankedFlavors) {
+  const maxQty = Math.max(1, ...rankedFlavors.map((f) => f.qty));
+  flavorLeaderboard.innerHTML = "";
+
+  rankedFlavors.forEach((f, idx) => {
+    const rank = idx + 1;
+    const pct = Math.round((f.qty / maxQty) * 100);
+    const row = document.createElement("div");
+    row.className = "leaderboard-item";
+    row.innerHTML = `
+      <div class="leaderboard-top">
+        <div class="leaderboard-name">
+          <span class="rank-badge ${rank <= 3 ? `rank-${rank}` : ""}">${rank}</span>
+          <span>${escapeHtml(f.name)}</span>
+        </div>
+        <span class="leaderboard-stats">${f.qty} sold • ${formatPeso(f.revenue)}</span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" style="width: ${pct}%"></div>
+      </div>
+    `;
+    flavorLeaderboard.appendChild(row);
+  });
+}
+
+function renderMiniBreakdowns(pickupCount, deliveryCount, toppingStats) {
+  fulfillmentBreakdown.innerHTML = `
+    <div class="mini-stat-row">
+      <span>🛍️ Pickup Orders</span>
+      <strong>${pickupCount}</strong>
+    </div>
+    <div class="mini-stat-row">
+      <span>🚚 Delivery Orders</span>
+      <strong>${deliveryCount}</strong>
+    </div>
+  `;
+
+  toppingsBreakdown.innerHTML = Object.values(toppingStats)
+    .map(
+      (t) => `
+      <div class="mini-stat-row">
+        <span>${escapeHtml(t.name)} (₱${TOPPING_PRICES[t.name]})</span>
+        <strong>${t.qty}× (${formatPeso(t.revenue)})</strong>
+      </div>
+    `
+    )
+    .join("");
+}
+
+function renderSalesCharts(revenueByDate, rankedFlavors, paidRevenue, unpaidRevenue) {
+  if (typeof Chart === "undefined") return;
+
+  // 1. Daily Revenue Trend
+  const sortedDates = Array.from(revenueByDate.keys()).sort();
+  const revLabels = sortedDates.length
+    ? sortedDates.map((d) => {
+        const [, m, day] = d.split("-");
+        return `${Number(m)}/${Number(day)}`;
+      })
+    : ["No Data"];
+  const revValues = sortedDates.length ? sortedDates.map((d) => revenueByDate.get(d)) : [0];
+
+  const revCtx = document.getElementById("revenueChart")?.getContext("2d");
+  if (revCtx) {
+    if (revenueChartInstance) revenueChartInstance.destroy();
+    revenueChartInstance = new Chart(revCtx, {
+      type: "bar",
+      data: {
+        labels: revLabels,
+        datasets: [
+          {
+            label: "Revenue (₱)",
+            data: revValues,
+            backgroundColor: "#9E1B20",
+            borderRadius: 6
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          y: {
+            beginAtZero: true,
+            ticks: {
+              callback: (val) => `₱${val}`
+            }
+          }
+        }
+      }
+    });
+  }
+
+  // 2. Best Sellers Horizontal Bar
+  const bestLabels = rankedFlavors.map((f) =>
+    f.name.replace("Maja Sarap ", "").replace("with ", "w/ ")
+  );
+  const bestValues = rankedFlavors.map((f) => f.qty);
+
+  const bestCtx = document.getElementById("bestSellersChart")?.getContext("2d");
+  if (bestCtx) {
+    if (bestSellersChartInstance) bestSellersChartInstance.destroy();
+    bestSellersChartInstance = new Chart(bestCtx, {
+      type: "bar",
+      data: {
+        labels: bestLabels,
+        datasets: [
+          {
+            label: "Units Sold",
+            data: bestValues,
+            backgroundColor: [
+              "#9E1B20",
+              "#EA580C",
+              "#F59E0B",
+              "#16A34A",
+              "#2563EB",
+              "#7C3AED",
+              "#DB2777",
+              "#64748B"
+            ],
+            borderRadius: 6
+          }
+        ]
+      },
+      options: {
+        indexAxis: "y",
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: {
+            beginAtZero: true,
+            ticks: { precision: 0 }
+          }
+        }
+      }
+    });
+  }
+
+  // 3. Payment Split Doughnut
+  const payCtx = document.getElementById("paymentSplitChart")?.getContext("2d");
+  if (payCtx) {
+    if (paymentSplitChartInstance) paymentSplitChartInstance.destroy();
+    const hasMoney = paidRevenue > 0 || unpaidRevenue > 0;
+    paymentSplitChartInstance = new Chart(payCtx, {
+      type: "doughnut",
+      data: {
+        labels: hasMoney ? ["Paid (₱)", "Not Yet Paid (₱)"] : ["No Sales"],
+        datasets: [
+          {
+            data: hasMoney ? [paidRevenue, unpaidRevenue] : [1],
+            backgroundColor: hasMoney ? ["#16A34A", "#F59E0B"] : ["#E5E7EB"],
+            borderWidth: 0
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: "bottom" }
+        }
+      }
+    });
+  }
+}
+
+function csvCell(value) {
+  const str = String(value ?? "");
+  return `"${str.replace(/"/g, '""')}"`;
+}
+
+function downloadSalesSummaryCsv() {
+  const periodOrders = filterOrdersByPeriod(orders, salesPeriod);
+
+  let totalRevenue = 0;
+  let paidRevenue = 0;
+  let unpaidRevenue = 0;
+  let pickupCount = 0;
+  let deliveryCount = 0;
+  let totalTrays = 0;
+
+  const flavorStats = {};
+  MAJA_CHOICES.forEach((choice) => {
+    flavorStats[choice] = { name: choice, qty: 0, revenue: 0 };
+  });
+
+  const toppingStats = {};
+  Object.keys(TOPPING_PRICES).forEach((t) => {
+    toppingStats[t] = { name: t, qty: 0, revenue: 0 };
+  });
+
+  periodOrders.forEach((order) => {
+    const orderTotal = getOrderTotal(order);
+    totalRevenue += orderTotal;
+    if (order.paymentStatus === "Paid") paidRevenue += orderTotal;
+    else unpaidRevenue += orderTotal;
+
+    if (order.fulfillmentType === "Delivery") deliveryCount += 1;
+    else pickupCount += 1;
+
+    (order.items || []).forEach((item) => {
+      const qty = Number(item.qty) || 1;
+      const normName = getNormalizedMajaName(item.name);
+      totalTrays += qty;
+      if (!flavorStats[normName]) {
+        flavorStats[normName] = { name: normName, qty: 0, revenue: 0 };
+      }
+      flavorStats[normName].qty += qty;
+      flavorStats[normName].revenue += getMajaUnitPrice(normName) * qty;
+    });
+
+    (order.toppings || []).forEach((t) => {
+      if (toppingStats[t]) {
+        toppingStats[t].qty += 1;
+        toppingStats[t].revenue += TOPPING_PRICES[t] || 0;
+      }
+    });
+  });
+
+  const rankedFlavors = Object.values(flavorStats).sort((a, b) => b.qty - a.qty || b.revenue - a.revenue);
+  const periodLabel =
+    salesPeriod === "custom"
+      ? `${salesFromDateInput?.value || ""}_to_${salesToDateInput?.value || ""}`
+      : salesPeriod;
+
+  const lines = [];
+  lines.push(["Baguio Maja Sarap - Sales Summary"].map(csvCell).join(","));
+  lines.push(["Period", periodLabel].map(csvCell).join(","));
+  lines.push(["Exported At", new Date().toLocaleString()].map(csvCell).join(","));
+  lines.push("");
+
+  lines.push(["OVERVIEW", "VALUE"].map(csvCell).join(","));
+  lines.push(["Total Revenue (PHP)", totalRevenue].map(csvCell).join(","));
+  lines.push(["Paid Revenue (PHP)", paidRevenue].map(csvCell).join(","));
+  lines.push(["Not Yet Paid Revenue (PHP)", unpaidRevenue].map(csvCell).join(","));
+  lines.push(["Orders Sold", periodOrders.length].map(csvCell).join(","));
+  lines.push(["Pickup Orders", pickupCount].map(csvCell).join(","));
+  lines.push(["Delivery Orders", deliveryCount].map(csvCell).join(","));
+  lines.push(["Maja Trays Sold", totalTrays].map(csvCell).join(","));
+  lines.push("");
+
+  lines.push(["RANK", "FLAVOR", "UNITS SOLD", "REVENUE (PHP)"].map(csvCell).join(","));
+  rankedFlavors.forEach((f, idx) => {
+    lines.push([idx + 1, f.name, f.qty, f.revenue].map(csvCell).join(","));
+  });
+  lines.push("");
+
+  lines.push(["TOPPING", "UNITS SOLD", "REVENUE (PHP)"].map(csvCell).join(","));
+  Object.values(toppingStats).forEach((t) => {
+    lines.push([t.name, t.qty, t.revenue].map(csvCell).join(","));
+  });
+  lines.push("");
+
+  lines.push(["DATE", "TIME", "CUSTOMER", "CONTACT", "TYPE", "STATUS", "PAYMENT", "ITEMS", "TOPPINGS", "TOTAL (PHP)"].map(csvCell).join(","));
+  periodOrders.forEach((o) => {
+    const itemsText = (o.items || []).map((i) => `${i.qty}x ${i.name}`).join("; ");
+    const toppingsText = (o.toppings || []).join("; ");
+    lines.push(
+      [
+        o.orderDate || "",
+        formatReadableTime(o.orderTime),
+        o.customerName || "",
+        o.contactNumber || "",
+        o.fulfillmentType || "Pickup",
+        o.orderStatus || "NEW ORDER",
+        o.paymentStatus || "Not Yet Paid",
+        itemsText,
+        toppingsText,
+        getOrderTotal(o)
+      ]
+        .map(csvCell)
+        .join(",")
+    );
+  });
+
+  // Add UTF-8 BOM so Excel displays ₱ properly
+  const csvContent = "\uFEFF" + lines.join("\r\n");
+  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `baguio-maja-sales-${periodLabel}-${toLocalDateStr(new Date())}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+
+  showToast(`Sales summary downloaded (${periodOrders.length} orders)`);
+}
+
 // ==================== HELPERS ====================
+function updateStorageMeter() {
+  if (!storageUsageText || !storageProgressFill) return;
+
+  const ONE_GIB_BYTES = 1024 * 1024 * 1024;
+  // Estimate Firestore document size: JSON payload + ~200 bytes/doc metadata & index overhead
+  const encoder = new TextEncoder();
+  let usedBytes = 0;
+  orders.forEach((order) => {
+    usedBytes += encoder.encode(JSON.stringify(order)).length + 200;
+  });
+
+  const leftBytes = Math.max(0, ONE_GIB_BYTES - usedBytes);
+  const usedPct = Math.min(100, (usedBytes / ONE_GIB_BYTES) * 100);
+  const freePct = Math.max(0, 100 - usedPct);
+
+  const formatBytes = (bytes) => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  };
+
+  storageUsageText.textContent = `${formatBytes(usedBytes)} used • ${formatBytes(leftBytes)} left (${freePct.toFixed(2)}% free of 1 GB)`;
+  storageProgressFill.style.width = `${Math.max(usedBytes > 0 ? 1 : 0, usedPct)}%`;
+}
+
 function renderAll() {
   renderCalendar();
   renderSelectedDayOrders();
+  updateStorageMeter();
+  if (activeTab === "sales") {
+    renderSalesSummary();
+  }
 }
 
 function sortOrdersInPlace() {

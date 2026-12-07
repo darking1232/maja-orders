@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="styles.css?v=2" />
+  <link rel="stylesheet" href="styles.css?v=3" />
 </head>
 <body>
   <!-- Top Header -->
@@ -53,6 +53,14 @@
               <line x1="3" y1="10" x2="21" y2="10"></line>
             </svg>
             <span>Calendar</span>
+          </button>
+          <button type="button" class="nav-tab" data-tab="sales">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="20" x2="18" y2="10"></line>
+              <line x1="12" y1="20" x2="12" y2="4"></line>
+              <line x1="6" y1="20" x2="6" y2="14"></line>
+            </svg>
+            <span>Sales Summary</span>
           </button>
         </nav>
 
@@ -170,6 +178,25 @@
               </div>
             </div>
 
+            <!-- Optional Additional Toppings -->
+            <div class="form-group">
+              <label>Additional Toppings <span class="optional-tag">(Optional)</span></label>
+              <div class="toppings-grid" role="group" aria-label="Additional Toppings">
+                <label class="topping-chip">
+                  <input type="checkbox" name="additionalToppings" value="Additional Cheese" />
+                  <span>🧀 Additional Cheese <strong>+₱59</strong></span>
+                </label>
+                <label class="topping-chip">
+                  <input type="checkbox" name="additionalToppings" value="Additional Budbud" />
+                  <span>🥥 Additional Budbud <strong>+₱69</strong></span>
+                </label>
+                <label class="topping-chip">
+                  <input type="checkbox" name="additionalToppings" value="Additional Corn" />
+                  <span>🌽 Additional Corn <strong>+₱39</strong></span>
+                </label>
+              </div>
+            </div>
+
             <!-- Pickup or Delivery -->
             <div class="form-group">
               <label>For Pickup or Delivery? <span class="req">*</span></label>
@@ -256,6 +283,15 @@
               ></textarea>
             </div>
 
+            <!-- Live Order Total Preview -->
+            <div class="order-total-bar">
+              <div class="order-total-label">
+                <span>Estimated Order Total</span>
+                <small class="delivery-fee-note">(Delivery fee not yet included)</small>
+              </div>
+              <strong id="orderTotalPreview">₱379</strong>
+            </div>
+
             <!-- Submit Button -->
             <button type="submit" id="submitOrderBtn" class="btn-primary">
               <span>Save Order</span>
@@ -334,18 +370,160 @@
       </div>
     </section>
 
-    <!-- Support Footer (visible at the bottom of each tab) -->
-    <footer class="support-footer">
-      <div class="support-brand">
-        <img src="assets/dev-logo.png" alt="Gmaja Logo" class="support-logo" />
-        <div class="support-text">
-          <span>For any issues, contact <strong>Glemor Joaquin</strong></span>
-          <a href="mailto:glemorjoaquin@gmail.com">glemorjoaquin@gmail.com</a>
+    <!-- ==================== SALES SUMMARY TAB ==================== -->
+    <section id="tab-sales" class="tab-panel" aria-labelledby="salesHeading">
+      <div class="sales-header-bar">
+        <div>
+          <h2 id="salesHeading">Sales Summary</h2>
+          <p class="card-subtitle">Revenue, orders sold, and best-selling Maja flavors (excludes cancelled orders)</p>
+        </div>
+        <div class="sales-header-actions">
+          <button type="button" id="downloadSummaryBtn" class="btn-outline">⬇ Download Summary (CSV)</button>
         </div>
       </div>
-      <button type="button" id="downloadBackupBtn" class="btn-backup">
-        ⬇ Download Backup
-      </button>
+
+      <div class="sales-period-pills" role="group" aria-label="Sales period filter">
+          <button type="button" class="filter-pill" data-period="today">Today</button>
+          <button type="button" class="filter-pill" data-period="yesterday">Yesterday</button>
+          <button type="button" class="filter-pill" data-period="week">This Week</button>
+          <button type="button" class="filter-pill" data-period="last-week">Last Week</button>
+          <button type="button" class="filter-pill" data-period="month">This Month</button>
+          <button type="button" class="filter-pill" data-period="last-month">Last Month</button>
+          <button type="button" class="filter-pill active" data-period="all">All Time</button>
+        <button type="button" class="filter-pill" data-period="custom">Custom Date</button>
+      </div>
+
+      <!-- Custom Date / Range Picker (shown when Custom Date is selected) -->
+      <div id="customDateBar" class="custom-date-bar hidden">
+        <div class="custom-date-field">
+          <label for="salesFromDate">From Date</label>
+          <input type="date" id="salesFromDate" />
+        </div>
+        <div class="custom-date-field">
+          <label for="salesToDate">To Date</label>
+          <input type="date" id="salesToDate" />
+        </div>
+      </div>
+
+      <!-- KPI Summary Cards -->
+      <div class="kpi-grid">
+        <div class="kpi-card kpi-revenue">
+          <span class="kpi-label">Total Revenue</span>
+          <strong id="kpiRevenue" class="kpi-value">₱0</strong>
+          <span id="kpiRevenueSub" class="kpi-sub">Paid: ₱0 • Unpaid: ₱0</span>
+        </div>
+
+        <div class="kpi-card">
+          <span class="kpi-label">Orders Sold</span>
+          <strong id="kpiOrdersCount" class="kpi-value">0</strong>
+          <span id="kpiOrdersSub" class="kpi-sub">0 Pickup • 0 Delivery</span>
+        </div>
+
+        <div class="kpi-card">
+          <span class="kpi-label">Maja Trays Sold</span>
+          <strong id="kpiItemsCount" class="kpi-value">0</strong>
+          <span id="kpiToppingsSub" class="kpi-sub">0 extra toppings</span>
+        </div>
+
+        <div class="kpi-card kpi-bestseller">
+          <span class="kpi-label">🏆 Best Seller</span>
+          <strong id="kpiBestSeller" class="kpi-value-sm">—</strong>
+          <span id="kpiBestSellerSub" class="kpi-sub">No sales yet</span>
+        </div>
+      </div>
+
+      <!-- Charts Grid -->
+      <div class="sales-charts-grid">
+        <div class="card chart-card">
+          <div class="card-header">
+            <div>
+              <h3>Daily Revenue Trend</h3>
+              <p class="card-subtitle">Total sales (₱) per day</p>
+            </div>
+          </div>
+          <div class="chart-box">
+            <canvas id="revenueChart"></canvas>
+          </div>
+        </div>
+
+        <div class="card chart-card">
+          <div class="card-header">
+            <div>
+              <h3>Best Sellers by Quantity</h3>
+              <p class="card-subtitle">Units sold per Maja flavor &amp; size</p>
+            </div>
+          </div>
+          <div class="chart-box">
+            <canvas id="bestSellersChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Detailed Breakdown Grid -->
+      <div class="sales-details-grid">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3>Flavor Leaderboard</h3>
+              <p class="card-subtitle">Ranked by units sold and total revenue</p>
+            </div>
+          </div>
+          <div id="flavorLeaderboard" class="leaderboard-list">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
+        <div class="sales-side-cards">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3>Payment &amp; Fulfillment</h3>
+                <p class="card-subtitle">Collection and delivery breakdown</p>
+              </div>
+            </div>
+            <div class="chart-box-sm">
+              <canvas id="paymentSplitChart"></canvas>
+            </div>
+            <div id="fulfillmentBreakdown" class="mini-stats-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3>Additional Toppings Sold</h3>
+                <p class="card-subtitle">Optional add-ons summary</p>
+              </div>
+            </div>
+            <div id="toppingsBreakdown" class="mini-stats-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Support Footer (visible at the bottom of each tab) -->
+    <footer class="support-footer">
+      <div class="support-top-row">
+        <div class="support-brand">
+          <img src="assets/dev-logo.png" alt="Gmaja Logo" class="support-logo" />
+          <div class="support-text">
+            <span>For any issues, contact <strong>Glemor Joaquin</strong></span>
+            <a href="mailto:glemorjoaquin@gmail.com">glemorjoaquin@gmail.com</a>
+          </div>
+        </div>
+        <button type="button" id="downloadBackupBtn" class="btn-backup">
+          ⬇ Download Backup
+        </button>
+      </div>
+
+      <div class="storage-meter">
+        <div class="storage-meter-top">
+          <span>Firebase Storage (Est.)</span>
+          <strong id="storageUsageText">0 KB / 1 GB used (100% free)</strong>
+        </div>
+        <div class="progress-track">
+          <div id="storageProgressFill" class="progress-fill" style="width: 0%"></div>
+        </div>
+      </div>
     </footer>
   </main>
 
@@ -369,6 +547,14 @@
       </svg>
       <span>Calendar</span>
     </button>
+    <button type="button" class="mobile-nav-btn" data-tab="sales">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="18" y1="20" x2="18" y2="10"></line>
+        <line x1="12" y1="20" x2="12" y2="4"></line>
+        <line x1="6" y1="20" x2="6" y2="14"></line>
+      </svg>
+      <span>Sales</span>
+    </button>
   </nav>
 
   <!-- Reusable Double-Confirmation Modal -->
@@ -388,6 +574,7 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <!-- Scripts -->
-  <script type="module" src="app.js?v=2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script type="module" src="app.js?v=3"></script>
 </body>
 </html>
