@@ -128,6 +128,29 @@ body {
   font-weight: 500;
 }
 
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.btn-signout {
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(0, 0, 0, 0.18);
+  color: #FFFFFF;
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 8px 12px;
+  border-radius: 9px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-signout:hover {
+  background: rgba(0, 0, 0, 0.3);
+}
+
 /* Desktop Navigation */
 .desktop-nav {
   display: none;
@@ -200,6 +223,50 @@ body {
   padding: 1px 6px;
   border-radius: 5px;
   font-size: 0.82rem;
+}
+
+/* ==================== AUTH / SIGN-IN SCREEN ==================== */
+.auth-screen {
+  max-width: 440px;
+  margin: 32px auto;
+  padding: 0 16px;
+}
+
+.auth-card {
+  text-align: center;
+  padding: 28px 22px;
+}
+
+.auth-logo {
+  width: 82px;
+  height: 82px;
+  border-radius: 18px;
+  object-fit: cover;
+  margin-bottom: 12px;
+  border: 2px solid var(--border-light);
+  box-shadow: var(--shadow-sm);
+}
+
+.auth-card h2 {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 800;
+}
+
+.auth-form {
+  margin-top: 20px;
+  text-align: left;
+}
+
+.auth-error {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--red-bg);
+  border: 1px solid var(--red-border);
+  color: var(--red-text);
+  font-size: 0.85rem;
+  font-weight: 600;
 }
 
 /* ==================== MAIN & TABS ==================== */
@@ -335,6 +402,8 @@ label {
 /* 16px font-size prevents iOS Safari auto-zoom on focus! */
 input[type="text"],
 input[type="tel"],
+input[type="email"],
+input[type="password"],
 input[type="date"],
 input[type="time"],
 input[type="number"],

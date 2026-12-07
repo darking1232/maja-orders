@@ -1,5 +1,11 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
+  getAuth,
+  signInWithEmailAndPassword,
+  signOut,
+  onAuthStateChanged
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {
   getFirestore,
   collection,
   addDoc,
@@ -12,6 +18,10 @@ import {
 import { firebaseConfig } from "./firebase-config.js";
 
 // ==================== CONSTANTS ====================
+const ALLOWED_EMAILS = [
+  "glemorjoaquin@gmail.com",
+  "antonetteespenilla123@gmail.com"
+];
 const MAJA_CHOICES = [
   "Medium Creamy Maja Sarap with Cheese",
   "Large Creamy Maja Sarap with Cheese",
@@ -45,10 +55,21 @@ let calendarMonth = today.getMonth(); // 0-indexed
 let selectedDateStr = toLocalDateStr(today);
 
 let db = null;
+let auth = null;
+let unsubscribeOrders = null;
 let isDemoMode = false;
 
 // ==================== DOM ELEMENTS ====================
 const connectionBanner = document.getElementById("connectionBanner");
+const authScreen = document.getElementById("authScreen");
+const authForm = document.getElementById("authForm");
+const loginEmailInput = document.getElementById("loginEmail");
+const loginPasswordInput = document.getElementById("loginPassword");
+const authErrorEl = document.getElementById("authError");
+const loginSubmitBtn = document.getElementById("loginSubmitBtn");
+const signOutBtn = document.getElementById("signOutBtn");
+const appMain = document.getElementById("appMain");
+const mobileNav = document.getElementById("mobileNav");
 const navButtons = document.querySelectorAll("[data-tab]");
 const tabPanels = document.querySelectorAll(".tab-panel");
 
@@ -100,6 +121,7 @@ const toastEl = document.getElementById("toast");
 // ==================== INITIALIZATION ====================
 function init() {
   setupNavigation();
+  setupAuthForm();
   setupForm();
   setupCalendarControls();
   setupConfirmModal();
@@ -118,6 +140,7 @@ function initDataStore() {
   if (!hasRealConfig) {
     isDemoMode = true;
     connectionBanner.classList.remove("hidden");
+    showAppUI();
     loadFromLocalStorage();
     renderAll();
     return;
@@ -125,31 +148,132 @@ function initDataStore() {
 
   try {
     const app = initializeApp(firebaseConfig);
+    auth = getAuth(app);
     db = getFirestore(app);
-    const ordersRef = collection(db, "orders");
 
-    onSnapshot(
-      ordersRef,
-      (snapshot) => {
-        orders = snapshot.docs.map((d) => ({
-          id: d.id,
-          ...d.data()
-        }));
-        sortOrdersInPlace();
+    // Wait for Firebase Auth before loading orders
+    hideAppUI();
+
+    onAuthStateChanged(auth, async (user) => {
+      if (user) {
+        const email = (user.email || "").toLowerCase();
+        if (!ALLOWED_EMAILS.includes(email)) {
+          await signOut(auth);
+          showAuthError("Access denied. This account is not authorized.");
+          hideAppUI();
+          return;
+        }
+
+        clearAuthError();
+        showAppUI();
+        signOutBtn.classList.remove("hidden");
+        subscribeToOrders();
+      } else {
+        if (unsubscribeOrders) {
+          unsubscribeOrders();
+          unsubscribeOrders = null;
+        }
+        orders = [];
         renderAll();
-      },
-      (error) => {
-        console.error("Firestore error:", error);
-        showToast("Could not connect to Firebase. Check Firestore rules.");
+        signOutBtn.classList.add("hidden");
+        hideAppUI();
       }
-    );
+    });
   } catch (err) {
     console.error("Firebase init failed:", err);
     isDemoMode = true;
     connectionBanner.classList.remove("hidden");
+    showAppUI();
     loadFromLocalStorage();
     renderAll();
   }
+}
+
+function subscribeToOrders() {
+  if (unsubscribeOrders || !db) return;
+  const ordersRef = collection(db, "orders");
+  unsubscribeOrders = onSnapshot(
+    ordersRef,
+    (snapshot) => {
+      orders = snapshot.docs.map((d) => ({
+        id: d.id,
+        ...d.data()
+      }));
+      sortOrdersInPlace();
+      renderAll();
+    },
+    (error) => {
+      console.error("Firestore error:", error);
+      showToast("Could not load orders. Check Firestore rules.");
+    }
+  );
+}
+
+function setupAuthForm() {
+  authForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!auth) return;
+
+    const email = loginEmailInput.value.trim();
+    const password = loginPasswordInput.value;
+    if (!email || !password) {
+      showAuthError("Please enter both email and password.");
+      return;
+    }
+
+    clearAuthError();
+    loginSubmitBtn.disabled = true;
+    loginSubmitBtn.querySelector("span").textContent = "Signing in...";
+
+    try {
+      await signInWithEmailAndPassword(auth, email, password);
+      authForm.reset();
+    } catch (err) {
+      console.error("Sign-in error:", err);
+      if (
+        err.code === "auth/invalid-credential" ||
+        err.code === "auth/wrong-password" ||
+        err.code === "auth/user-not-found"
+      ) {
+        showAuthError("Incorrect email or password.");
+      } else if (err.code === "auth/too-many-requests") {
+        showAuthError("Too many attempts. Please wait a minute and try again.");
+      } else {
+        showAuthError("Sign-in failed. Make sure Email/Password is enabled in Firebase.");
+      }
+    } finally {
+      loginSubmitBtn.disabled = false;
+      loginSubmitBtn.querySelector("span").textContent = "Sign In";
+    }
+  });
+
+  signOutBtn.addEventListener("click", async () => {
+    if (!auth) return;
+    await signOut(auth);
+    showToast("Signed out.");
+  });
+}
+
+function showAppUI() {
+  authScreen.classList.add("hidden");
+  appMain.classList.remove("hidden");
+  mobileNav.classList.remove("hidden");
+}
+
+function hideAppUI() {
+  authScreen.classList.remove("hidden");
+  appMain.classList.add("hidden");
+  mobileNav.classList.add("hidden");
+}
+
+function showAuthError(msg) {
+  authErrorEl.textContent = msg;
+  authErrorEl.classList.remove("hidden");
+}
+
+function clearAuthError() {
+  authErrorEl.textContent = "";
+  authErrorEl.classList.add("hidden");
 }
 
 // ==================== NAVIGATION ====================
