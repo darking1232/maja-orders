@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Baguio Maja Sarap — Order Tracker</title>
+
+  <!-- iOS Safari & Mobile Web App Meta Tags -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Maja Orders" />
+  <meta name="theme-color" content="#9E1B20" />
+  <link rel="apple-touch-icon" href="assets/logo.jpg" />
+  <link rel="icon" type="image/jpeg" href="assets/logo.jpg" />
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Top Header -->
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <img src="assets/logo.jpg" alt="Baguio Maja Sarap Logo" class="brand-logo" />
+        <div class="brand-text">
+          <h1>Baguio Maja Sarap</h1>
+          <p>Order &amp; Schedule Tracker</p>
+        </div>
+      </div>
+
+      <!-- Desktop Navigation Tabs -->
+      <nav class="desktop-nav" aria-label="Main navigation">
+        <button type="button" class="nav-tab active" data-tab="orders">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="16" y1="13" x2="8" y2="13"></line>
+            <line x1="16" y1="17" x2="8" y2="17"></line>
+            <polyline points="10 9 9 9 8 9"></polyline>
+          </svg>
+          <span>Orders</span>
+        </button>
+        <button type="button" class="nav-tab" data-tab="calendar">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+            <line x1="16" y1="2" x2="16" y2="6"></line>
+            <line x1="8" y1="2" x2="8" y2="6"></line>
+            <line x1="3" y1="10" x2="21" y2="10"></line>
+          </svg>
+          <span>Calendar</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Connection Status Banner (shows in Demo Mode before Firebase is connected) -->
+  <div id="connectionBanner" class="connection-banner hidden" role="status">
+    <div class="banner-inner">
+      <span class="banner-dot"></span>
+      <span id="connectionBannerText">
+        <strong>Demo Mode (Local Only):</strong> Orders are saved on this device only. Follow <code>SETUP_GUIDE.md</code> to connect Firebase for syncing across iPhone, Android, and PC.
+      </span>
+    </div>
+  </div>
+
+  <!-- Main Content -->
+  <main class="app-main">
+    <!-- ==================== ORDERS TAB ==================== -->
+    <section id="tab-orders" class="tab-panel active" aria-labelledby="ordersHeading">
+      <div class="orders-layout">
+        <!-- Order Form Card -->
+        <div class="card form-card">
+          <div class="card-header">
+            <div>
+              <h2 id="ordersHeading">New Order</h2>
+              <p class="card-subtitle">Fill in the customer and delivery details below</p>
+            </div>
+            <button type="button" id="cancelEditBtn" class="btn-ghost hidden">Cancel Edit</button>
+          </div>
+
+          <form id="orderForm" class="order-form" novalidate>
+            <input type="hidden" id="editingOrderId" value="" />
+
+            <!-- Customer Name & Contact -->
+            <div class="form-row two-col">
+              <div class="form-group">
+                <label for="customerName">Name of Customer <span class="req">*</span></label>
+                <input
+                  type="text"
+                  id="customerName"
+                  name="customerName"
+                  placeholder="e.g. Maria Santos"
+                  autocomplete="name"
+                  required
+                />
+              </div>
+
+              <div class="form-group">
+                <label for="contactNumber">Contact Number <span class="req">*</span></label>
+                <input
+                  type="tel"
+                  id="contactNumber"
+                  name="contactNumber"
+                  placeholder="e.g. 0917 123 4567"
+                  autocomplete="tel"
+                  inputmode="tel"
+                  required
+                />
+              </div>
+            </div>
+
+            <!-- Order Items -->
+            <div class="form-group">
+              <div class="label-row">
+                <label>Order of Customer <span class="req">*</span></label>
+                <button type="button" id="addItemBtn" class="btn-link">+ Add another item</button>
+              </div>
+              <div id="orderItemsContainer" class="order-items-container">
+                <!-- Item rows injected by JS -->
+              </div>
+            </div>
+
+            <!-- Pickup or Delivery -->
+            <div class="form-group">
+              <label>For Pickup or Delivery? <span class="req">*</span></label>
+              <div class="segmented-control" role="radiogroup" aria-label="Fulfillment type">
+                <input type="radio" name="fulfillmentType" id="typePickup" value="Pickup" checked />
+                <label for="typePickup">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path>
+                    <line x1="3" y1="6" x2="21" y2="6"></line>
+                    <path d="M16 10a4 4 0 0 1-8 0"></path>
+                  </svg>
+                  Pickup
+                </label>
+
+                <input type="radio" name="fulfillmentType" id="typeDelivery" value="Delivery" />
+                <label for="typeDelivery">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="1" y="3" width="15" height="13"></rect>
+                    <polygon points="16 8 20 8 23 11 23 16 16 16 16 8"></polygon>
+                    <circle cx="5.5" cy="18.5" r="2.5"></circle>
+                    <circle cx="18.5" cy="18.5" r="2.5"></circle>
+                  </svg>
+                  Delivery
+                </label>
+              </div>
+            </div>
+
+            <!-- Date & Time -->
+            <div class="form-row two-col">
+              <div class="form-group">
+                <label for="orderDate">Date for Pickup / Delivery <span class="req">*</span></label>
+                <input type="date" id="orderDate" name="orderDate" required />
+              </div>
+
+              <div class="form-group">
+                <label for="orderTime">Time for Pickup / Delivery <span class="req">*</span></label>
+                <input type="time" id="orderTime" name="orderTime" required />
+              </div>
+            </div>
+
+            <!-- Complete Address & Landmark (shown when Delivery is selected) -->
+            <div id="addressGroup" class="address-group hidden">
+              <div class="form-group">
+                <label for="deliveryAddress">Complete Address (for Delivery) <span class="req">*</span></label>
+                <textarea
+                  id="deliveryAddress"
+                  name="deliveryAddress"
+                  rows="2"
+                  placeholder="House/Unit No., Street, Barangay, City..."
+                ></textarea>
+              </div>
+
+              <div class="form-group">
+                <label for="deliveryLandmark">Landmark</label>
+                <input
+                  type="text"
+                  id="deliveryLandmark"
+                  name="deliveryLandmark"
+                  placeholder="e.g. Near Baguio Cathedral, beside 7-Eleven"
+                />
+              </div>
+            </div>
+
+            <!-- Payment Status -->
+            <div class="form-group">
+              <label>Payment Status <span class="req">*</span></label>
+              <div class="segmented-control payment-control" role="radiogroup" aria-label="Payment status">
+                <input type="radio" name="paymentStatus" id="statusUnpaid" value="Not Yet Paid" checked />
+                <label for="statusUnpaid" class="label-unpaid">Not Yet Paid</label>
+
+                <input type="radio" name="paymentStatus" id="statusPaid" value="Paid" />
+                <label for="statusPaid" class="label-paid">Paid</label>
+              </div>
+            </div>
+
+            <!-- Additional Notes -->
+            <div class="form-group">
+              <label for="additionalNotes">Additional Notes</label>
+              <textarea
+                id="additionalNotes"
+                name="additionalNotes"
+                rows="2"
+                placeholder="e.g. Extra cheese, less sweet, call upon arrival..."
+              ></textarea>
+            </div>
+
+            <!-- Submit Button -->
+            <button type="submit" id="submitOrderBtn" class="btn-primary">
+              <span>Save Order</span>
+            </button>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== CALENDAR TAB ==================== -->
+    <section id="tab-calendar" class="tab-panel" aria-labelledby="calendarHeading">
+      <div class="calendar-layout">
+        <!-- Calendar Card -->
+        <div class="card calendar-card">
+          <div class="calendar-header">
+            <div>
+              <h2 id="calendarHeading">Order Calendar</h2>
+              <p class="card-subtitle">Tap any day to see orders and details</p>
+            </div>
+            <button type="button" id="todayBtn" class="btn-outline">Today</button>
+          </div>
+
+          <div class="calendar-month-bar">
+            <button type="button" id="prevMonthBtn" class="icon-btn" aria-label="Previous month">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="15 18 9 12 15 6"></polyline>
+              </svg>
+            </button>
+            <h3 id="currentMonthLabel">December 2026</h3>
+            <button type="button" id="nextMonthBtn" class="icon-btn" aria-label="Next month">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="9 18 15 12 9 6"></polyline>
+              </svg>
+            </button>
+          </div>
+
+          <!-- Legend -->
+          <div class="calendar-legend">
+            <span class="legend-item"><span class="legend-dot status-new"></span> New Order</span>
+            <span class="legend-item"><span class="legend-dot status-progress"></span> Preparing / Out</span>
+            <span class="legend-item"><span class="legend-dot has-orders"></span> All Done / Delivered</span>
+            <span class="legend-item"><span class="legend-dot no-orders"></span> No Orders</span>
+          </div>
+
+          <!-- Weekday Headers -->
+          <div class="calendar-weekdays" aria-hidden="true">
+            <span>Sun</span>
+            <span>Mon</span>
+            <span>Tue</span>
+            <span>Wed</span>
+            <span>Thu</span>
+            <span>Fri</span>
+            <span>Sat</span>
+          </div>
+
+          <!-- Calendar Grid -->
+          <div id="calendarGrid" class="calendar-grid">
+            <!-- Day cells injected by JS -->
+          </div>
+        </div>
+
+        <!-- Selected Day Details Card -->
+        <div class="card day-details-card">
+          <div class="day-details-header">
+            <div>
+              <h2 id="selectedDayTitle">Select a Day</h2>
+              <p id="selectedDayCount" class="card-subtitle">Tap any date on the calendar</p>
+            </div>
+            <button type="button" id="addOrderForDayBtn" class="btn-small hidden">+ Add Order</button>
+          </div>
+
+          <div id="selectedDayOrders" class="orders-list">
+            <!-- Selected day's orders injected by JS -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Support Footer (visible at the bottom of each tab) -->
+    <footer class="support-footer">
+      <div class="support-brand">
+        <img src="assets/dev-logo.png" alt="Gmaja Logo" class="support-logo" />
+        <div class="support-text">
+          <span>For any issues, contact <strong>Glemor Joaquin</strong></span>
+          <a href="mailto:glemorjoaquin@gmail.com">glemorjoaquin@gmail.com</a>
+        </div>
+      </div>
+      <button type="button" id="downloadBackupBtn" class="btn-backup">
+        ⬇ Download Backup
+      </button>
+    </footer>
+  </main>
+
+  <!-- Mobile Bottom Navigation (thumb-friendly for iPhone Safari & Android) -->
+  <nav class="mobile-nav" aria-label="Mobile navigation">
+    <button type="button" class="mobile-nav-btn active" data-tab="orders">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+        <polyline points="14 2 14 8 20 8"></polyline>
+        <line x1="16" y1="13" x2="8" y2="13"></line>
+        <line x1="16" y1="17" x2="8" y2="17"></line>
+      </svg>
+      <span>Orders</span>
+    </button>
+    <button type="button" class="mobile-nav-btn" data-tab="calendar">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+        <line x1="16" y1="2" x2="16" y2="6"></line>
+        <line x1="8" y1="2" x2="8" y2="6"></line>
+        <line x1="3" y1="10" x2="21" y2="10"></line>
+      </svg>
+      <span>Calendar</span>
+    </button>
+  </nav>
+
+  <!-- Reusable Double-Confirmation Modal -->
+  <div id="confirmModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle">
+    <div class="modal-card">
+      <div id="confirmModalIcon" class="modal-icon" aria-hidden="true">⚠️</div>
+      <h3 id="confirmModalTitle">Confirm Action</h3>
+      <p id="confirmModalMessage" class="modal-message"></p>
+      <div class="modal-actions">
+        <button type="button" id="confirmModalCancelBtn" class="btn-ghost">Cancel</button>
+        <button type="button" id="confirmModalConfirmBtn" class="btn-danger">Yes, Continue</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- Scripts -->
+  <script type="module" src="app.js"></script>
+</body>
+</html>
