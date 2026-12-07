@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=2" />
 </head>
 <body>
   <!-- Top Header -->
@@ -145,14 +145,15 @@
               </div>
 
               <div class="form-group">
-                <label for="contactNumber">Contact Number <span class="req">*</span></label>
+                <label for="contactNumber">Contact Number (11 digits) <span class="req">*</span></label>
                 <input
                   type="tel"
                   id="contactNumber"
                   name="contactNumber"
-                  placeholder="e.g. 0917 123 4567"
+                  placeholder="e.g. 09171234567"
                   autocomplete="tel"
-                  inputmode="tel"
+                  inputmode="numeric"
+                  maxlength="11"
                   required
                 />
               </div>
@@ -387,6 +388,6 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <!-- Scripts -->
-  <script type="module" src="app.js"></script>
+  <script type="module" src="app.js?v=2"></script>
 </body>
 </html>

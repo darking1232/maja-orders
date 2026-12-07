@@ -303,8 +303,14 @@ function switchTab(tabName) {
 
 // ==================== FORM LOGIC ====================
 function setupForm() {
-  orderDateInput.value = toLocalDateStr(today);
-  addOrderItemRow();
+  resetForm();
+
+  contactNumberInput.addEventListener("input", () => {
+    const digits = contactNumberInput.value.replace(/\D/g, "").slice(0, 11);
+    if (contactNumberInput.value !== digits) {
+      contactNumberInput.value = digits;
+    }
+  });
 
   addItemBtn.addEventListener("click", () => {
     addOrderItemRow();
@@ -410,8 +416,9 @@ async function handleFormSubmit(e) {
     customerNameInput.focus();
     return;
   }
-  if (!contactNumber) {
-    showToast("Please enter a contact number.");
+  const contactDigits = contactNumber.replace(/\D/g, "");
+  if (contactDigits.length !== 11) {
+    showToast("Contact number must be exactly 11 digits (e.g. 09171234567).");
     contactNumberInput.focus();
     return;
   }
@@ -529,6 +536,9 @@ function setSubmitting(isBusy) {
 
 function resetForm() {
   orderForm.reset();
+  document.querySelectorAll('input[name="paymentStatus"]').forEach((r) => {
+    r.checked = false;
+  });
   editingOrderIdInput.value = "";
   ordersHeading.textContent = "New Order";
   submitOrderBtn.querySelector("span").textContent = "Save Order";
