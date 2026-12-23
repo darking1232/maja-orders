@@ -1554,18 +1554,39 @@ function renderMiniBreakdowns(
   discountedPaxCount = 0,
   discountedOrders = []
 ) {
+  const totalFulfillment = homePickupCount + droppingPickupCount + deliveryCount;
+  const pctStr = (n) => (totalFulfillment > 0 ? `${((n / totalFulfillment) * 100).toFixed(1)}%` : "0%");
+
+  const fulfillmentEntries = [
+    { label: "🏠 Home Pickup", count: homePickupCount },
+    { label: "📍 Dropping Area Pickup", count: droppingPickupCount },
+    { label: "🚚 Delivery", count: deliveryCount }
+  ];
+  const maxFulfillment = Math.max(0, ...fulfillmentEntries.map((e) => e.count));
+  const topFulfillments = fulfillmentEntries.filter((e) => e.count === maxFulfillment && maxFulfillment > 0);
+  const topFulfillmentText =
+    topFulfillments.length === 0
+      ? "No orders yet"
+      : topFulfillments.length === 1
+        ? `${topFulfillments[0].label} (${topFulfillments[0].count} • ${pctStr(topFulfillments[0].count)})`
+        : `Tied: ${topFulfillments.map((e) => e.label).join(" & ")} (${maxFulfillment} each)`;
+
   fulfillmentBreakdown.innerHTML = `
+    <div class="mini-stat-row mini-stat-highlight">
+      <span>🏆 Most Popular</span>
+      <strong>${escapeHtml(topFulfillmentText)}</strong>
+    </div>
     <div class="mini-stat-row">
       <span>🏠 Home Pickup Orders</span>
-      <strong>${homePickupCount}</strong>
+      <strong>${homePickupCount} (${pctStr(homePickupCount)})</strong>
     </div>
     <div class="mini-stat-row">
       <span>📍 Dropping Area Pickup Orders</span>
-      <strong>${droppingPickupCount}</strong>
+      <strong>${droppingPickupCount} (${pctStr(droppingPickupCount)})</strong>
     </div>
     <div class="mini-stat-row">
       <span>🚚 Delivery Orders</span>
-      <strong>${deliveryCount}</strong>
+      <strong>${deliveryCount} (${pctStr(deliveryCount)})</strong>
     </div>
   `;
 

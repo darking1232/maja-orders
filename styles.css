@@ -1611,6 +1611,16 @@ textarea:focus {
   color: var(--text-dark);
 }
 
+.mini-stat-highlight {
+  background: #FFF7ED;
+  border-color: #FDBA74;
+  color: #9A3412;
+}
+
+.mini-stat-highlight strong {
+  color: #9A3412;
+}
+
 .mini-stat-btn {
   width: 100%;
   font-family: inherit;
