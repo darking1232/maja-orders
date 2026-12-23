@@ -1273,9 +1273,10 @@ function updateOrderTotalPreview() {
 
   if (orderDiscountNote) {
     if (info.qualifiedCount === 0) {
-      orderDiscountNote.textContent = "No discount availed";
+      orderDiscountNote.textContent = "0 PWD / Senior Citizens (No discount availed)";
     } else {
-      orderDiscountNote.textContent = `${info.qualifiedCount} of ${info.totalServings} servings • ${info.effectivePct.toFixed(2)}% off (-₱${info.totalDeduction.toFixed(2)})`;
+      const paxWord = info.qualifiedCount === 1 ? "PWD / Senior Citizen" : "PWD / Senior Citizens";
+      orderDiscountNote.textContent = `${info.qualifiedCount} ${paxWord} availed • ${info.qualifiedCount} of ${info.totalServings} servings • ${info.effectivePct.toFixed(2)}% off (-₱${info.totalDeduction.toFixed(2)})`;
     }
   }
 
