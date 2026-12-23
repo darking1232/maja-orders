@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="styles.css?v=10" />
+  <link rel="stylesheet" href="styles.css?v=11" />
 </head>
 <body>
   <!-- Top Header -->
@@ -565,6 +565,31 @@
                 <button type="button" id="pwdPlusBtn" class="stepper-btn" aria-label="Increase PWD/Senior count">+</button>
               </div>
             </div>
+
+            <!-- DOH PWD ID Format & Verification Helper -->
+            <div class="pwd-verify-box">
+              <label for="pwdIdInput">PWD ID Number (DOH Verification Helper)</label>
+              <p class="card-subtitle">Enter ID (e.g. <code>14-1102-000-5154</code>) — auto-pads to <code>XX-XXXX-XXX-XXXXXXX</code></p>
+              <div class="pwd-verify-row">
+                <input
+                  type="text"
+                  id="pwdIdInput"
+                  placeholder="e.g. 14-1102-000-5154"
+                  autocomplete="off"
+                />
+                <button type="button" id="formatCopyPwdIdBtn" class="btn-outline">Format &amp; Copy</button>
+              </div>
+              <div id="pwdIdFormattedPreview" class="pwd-formatted-preview hidden"></div>
+              <a
+                href="https://pwd.doh.gov.ph/tbl_pwd_id_verificationlist.php"
+                target="_blank"
+                rel="noopener noreferrer"
+                id="openDohPortalBtn"
+                class="btn-doh-link"
+              >
+                🔍 Open DOH PWD Verification Portal
+              </a>
+            </div>
           </div>
         </div>
 
@@ -739,6 +764,6 @@
 
   <!-- Scripts -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
-  <script type="module" src="app.js?v=10"></script>
+  <script type="module" src="app.js?v=11"></script>
 </body>
 </html>

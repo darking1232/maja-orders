@@ -143,6 +143,10 @@ const resetDiscountBtn = document.getElementById("resetDiscountBtn");
 const pwdSeniorCountInput = document.getElementById("pwdSeniorCount");
 const pwdMinusBtn = document.getElementById("pwdMinusBtn");
 const pwdPlusBtn = document.getElementById("pwdPlusBtn");
+const pwdIdInput = document.getElementById("pwdIdInput");
+const formatCopyPwdIdBtn = document.getElementById("formatCopyPwdIdBtn");
+const pwdIdFormattedPreview = document.getElementById("pwdIdFormattedPreview");
+const openDohPortalBtn = document.getElementById("openDohPortalBtn");
 const discountPercentResult = document.getElementById("discountPercentResult");
 const discountShareNote = document.getElementById("discountShareNote");
 const discountTotalServings = document.getElementById("discountTotalServings");
@@ -1878,8 +1882,106 @@ function setupDiscountCalculator() {
     discountItemsContainer.innerHTML = "";
     addDiscountItemRow();
     pwdSeniorCountInput.value = "1";
+    if (pwdIdInput) pwdIdInput.value = "";
+    if (pwdIdFormattedPreview) pwdIdFormattedPreview.classList.add("hidden");
     calculateAndRenderDiscount();
   });
+
+  setupPwdIdHelper();
+}
+
+function formatDohPwdId(raw) {
+  const cleaned = String(raw || "").trim();
+  if (!cleaned) return { valid: false, empty: true, formatted: "" };
+
+  // Split by dashes; if no dashes and 13-16 digits, slice 2-4-3-rest
+  let parts = cleaned.includes("-")
+    ? cleaned.split("-").map((p) => p.replace(/\D/g, ""))
+    : [];
+
+  if (parts.length !== 4) {
+    const digits = cleaned.replace(/\D/g, "");
+    if (digits.length >= 10 && digits.length <= 16) {
+      parts = [
+        digits.slice(0, 2),
+        digits.slice(2, 6),
+        digits.slice(6, 9),
+        digits.slice(9)
+      ];
+    } else {
+      return { valid: false, empty: false, formatted: "" };
+    }
+  }
+
+  const [p1, p2, p3, p4] = parts;
+  if (p1.length !== 2 || p2.length !== 4 || p3.length !== 3 || p4.length === 0 || p4.length > 7) {
+    return { valid: false, empty: false, formatted: "" };
+  }
+
+  const paddedP4 = p4.padStart(7, "0");
+  return {
+    valid: true,
+    empty: false,
+    formatted: `${p1}-${p2}-${p3}-${paddedP4}`
+  };
+}
+
+function updatePwdIdPreview() {
+  if (!pwdIdInput || !pwdIdFormattedPreview) return null;
+  const res = formatDohPwdId(pwdIdInput.value);
+  if (res.empty) {
+    pwdIdFormattedPreview.classList.add("hidden");
+    return res;
+  }
+
+  pwdIdFormattedPreview.classList.remove("hidden");
+  if (res.valid) {
+    pwdIdFormattedPreview.classList.remove("is-invalid");
+    pwdIdFormattedPreview.textContent = `DOH Format: ${res.formatted}`;
+  } else {
+    pwdIdFormattedPreview.classList.add("is-invalid");
+    pwdIdFormattedPreview.textContent = "Expected format: XX-XXXX-XXX-XXXXXXX (e.g. 14-1102-000-5154)";
+  }
+  return res;
+}
+
+function setupPwdIdHelper() {
+  if (!pwdIdInput) return;
+
+  pwdIdInput.addEventListener("input", updatePwdIdPreview);
+
+  if (formatCopyPwdIdBtn) {
+    formatCopyPwdIdBtn.addEventListener("click", async () => {
+      const res = updatePwdIdPreview();
+      if (!res || !res.valid) {
+        showToast("Enter a valid PWD ID (e.g. 14-1102-000-5154).");
+        pwdIdInput.focus();
+        return;
+      }
+      pwdIdInput.value = res.formatted;
+      try {
+        await navigator.clipboard.writeText(res.formatted);
+        showToast(`Copied: ${res.formatted}`);
+      } catch {
+        showToast(`Formatted: ${res.formatted}`);
+      }
+    });
+  }
+
+  if (openDohPortalBtn) {
+    openDohPortalBtn.addEventListener("click", async () => {
+      const res = updatePwdIdPreview();
+      if (res && res.valid) {
+        pwdIdInput.value = res.formatted;
+        try {
+          await navigator.clipboard.writeText(res.formatted);
+          showToast(`Copied ${res.formatted} — paste in DOH portal`);
+        } catch {
+          // Clipboard optional
+        }
+      }
+    });
+  }
 }
 
 function addDiscountItemRow(selectedItem = MAJA_CHOICES[0], qty = 1, selectedToppings = []) {
