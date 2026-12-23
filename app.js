@@ -725,7 +725,7 @@ function resetForm() {
   if (orderPwdCountInput) orderPwdCountInput.value = "0";
   addOrderItemRow();
 
-  setSelectedRadio("fulfillmentType", "Pickup");
+  setSelectedRadio("fulfillmentType", "Home Pickup");
   updateAddressVisibility();
   orderDateInput.value = toLocalDateStr(today);
   updateOrderTotalPreview();
@@ -758,7 +758,7 @@ function startEditOrder(order) {
   }
   updateOrderTotalPreview();
 
-  setSelectedRadio("fulfillmentType", order.fulfillmentType || "Pickup");
+  setSelectedRadio("fulfillmentType", normalizeFulfillmentType(order.fulfillmentType));
   updateAddressVisibility();
 
   orderDateInput.value = order.orderDate || toLocalDateStr(today);
@@ -906,10 +906,18 @@ function getStatusBadgeClass(status) {
   return "badge-status-new";
 }
 
+function normalizeFulfillmentType(type) {
+  if (type === "Delivery") return "Delivery";
+  if (type === "Dropping Area Pickup") return "Dropping Area Pickup";
+  return "Home Pickup";
+}
+
 function createOrderCard(order) {
   const card = document.createElement("article");
-  const isDelivery = order.fulfillmentType === "Delivery";
-  card.className = `order-card ${isDelivery ? "card-delivery" : "card-pickup"}`;
+  const fType = normalizeFulfillmentType(order.fulfillmentType);
+  const isDelivery = fType === "Delivery";
+  const isDropping = fType === "Dropping Area Pickup";
+  card.className = `order-card ${isDelivery ? "card-delivery" : isDropping ? "card-dropping" : "card-pickup"}`;
 
   const isPaid = order.paymentStatus === "Paid";
   const status = order.orderStatus || "NEW ORDER";
@@ -944,8 +952,8 @@ function createOrderCard(order) {
         <span class="badge ${getStatusBadgeClass(status)}">
           ${escapeHtml(status)}
         </span>
-        <span class="badge ${isDelivery ? "badge-delivery" : "badge-pickup"}">
-          ${isDelivery ? "🚚 Delivery" : "🛍️ Pickup"}
+        <span class="badge ${isDelivery ? "badge-delivery" : isDropping ? "badge-dropping" : "badge-pickup"}">
+          ${isDelivery ? "🚚 Delivery" : isDropping ? "📍 Dropping Area" : "🏠 Home Pickup"}
         </span>
         <span class="badge ${isPaid ? "badge-paid" : "badge-unpaid"}">
           ${escapeHtml(order.paymentStatus || "Not Yet Paid")}
@@ -1399,7 +1407,8 @@ function renderSalesSummary() {
   let totalRevenue = 0;
   let paidRevenue = 0;
   let unpaidRevenue = 0;
-  let pickupCount = 0;
+  let homePickupCount = 0;
+  let droppingPickupCount = 0;
   let deliveryCount = 0;
   let totalTrays = 0;
   let totalToppingsCount = 0;
@@ -1419,6 +1428,8 @@ function renderSalesSummary() {
 
   const revenueByDate = new Map();
 
+  const discountedOrders = [];
+
   periodOrders.forEach((order) => {
     const orderTotal = getOrderTotal(order);
     const orderDiscount = Number(order.discountAmount) || 0;
@@ -1428,6 +1439,7 @@ function renderSalesSummary() {
       totalDiscountGiven += orderDiscount;
       discountedOrdersCount += 1;
       discountedPaxCount += orderPwdPax;
+      discountedOrders.push(order);
     }
     if (order.paymentStatus === "Paid") {
       paidRevenue += orderTotal;
@@ -1435,8 +1447,10 @@ function renderSalesSummary() {
       unpaidRevenue += orderTotal;
     }
 
-    if (order.fulfillmentType === "Delivery") deliveryCount += 1;
-    else pickupCount += 1;
+    const fType = normalizeFulfillmentType(order.fulfillmentType);
+    if (fType === "Delivery") deliveryCount += 1;
+    else if (fType === "Dropping Area Pickup") droppingPickupCount += 1;
+    else homePickupCount += 1;
 
     (order.items || []).forEach((item) => {
       const qty = Number(item.qty) || 1;
@@ -1477,7 +1491,7 @@ function renderSalesSummary() {
   kpiRevenue.textContent = formatPeso(totalRevenue);
   kpiRevenueSub.textContent = `Paid: ${formatPeso(paidRevenue)} • Unpaid: ${formatPeso(unpaidRevenue)}`;
   kpiOrdersCount.textContent = String(periodOrders.length);
-  kpiOrdersSub.textContent = `${pickupCount} Pickup • ${deliveryCount} Delivery`;
+  kpiOrdersSub.textContent = `${homePickupCount} Home • ${droppingPickupCount} Dropping • ${deliveryCount} Delivery`;
   kpiItemsCount.textContent = String(totalTrays);
   kpiToppingsSub.textContent = `${totalToppingsCount} extra ${totalToppingsCount === 1 ? "topping" : "toppings"}`;
 
@@ -1491,13 +1505,15 @@ function renderSalesSummary() {
 
   renderFlavorLeaderboard(rankedFlavors);
   renderMiniBreakdowns(
-    pickupCount,
+    homePickupCount,
+    droppingPickupCount,
     deliveryCount,
     toppingStats,
     totalRevenue,
     totalDiscountGiven,
     discountedOrdersCount,
-    discountedPaxCount
+    discountedPaxCount,
+    discountedOrders
   );
   renderSalesCharts(revenueByDate, rankedFlavors, paidRevenue, unpaidRevenue);
 }
@@ -1528,18 +1544,24 @@ function renderFlavorLeaderboard(rankedFlavors) {
 }
 
 function renderMiniBreakdowns(
-  pickupCount,
+  homePickupCount,
+  droppingPickupCount,
   deliveryCount,
   toppingStats,
   netRevenue = 0,
   totalDiscountGiven = 0,
   discountedOrdersCount = 0,
-  discountedPaxCount = 0
+  discountedPaxCount = 0,
+  discountedOrders = []
 ) {
   fulfillmentBreakdown.innerHTML = `
     <div class="mini-stat-row">
-      <span>🛍️ Pickup Orders</span>
-      <strong>${pickupCount}</strong>
+      <span>🏠 Home Pickup Orders</span>
+      <strong>${homePickupCount}</strong>
+    </div>
+    <div class="mini-stat-row">
+      <span>📍 Dropping Area Pickup Orders</span>
+      <strong>${droppingPickupCount}</strong>
     </div>
     <div class="mini-stat-row">
       <span>🚚 Delivery Orders</span>
@@ -1565,10 +1587,11 @@ function renderMiniBreakdowns(
         <span>Gross Sales (Before Discount)</span>
         <strong>${formatPeso(grossRevenue)}</strong>
       </div>
-      <div class="mini-stat-row">
-        <span>Orders with Discount</span>
+      <button type="button" id="toggleDiscountedOrdersBtn" class="mini-stat-row mini-stat-btn" aria-expanded="false">
+        <span>Orders with Discount ▾</span>
         <strong>${discountedOrdersCount} (${discountedPaxCount} pax)</strong>
-      </div>
+      </button>
+      <div id="discountedOrdersDrawer" class="discounted-orders-drawer hidden"></div>
       <div class="mini-stat-row">
         <span>Total Discount Given</span>
         <strong>-${formatPeso(totalDiscountGiven)}</strong>
@@ -1578,6 +1601,64 @@ function renderMiniBreakdowns(
         <strong>${formatPeso(netRevenue)}</strong>
       </div>
     `;
+
+    const toggleBtn = document.getElementById("toggleDiscountedOrdersBtn");
+    const drawer = document.getElementById("discountedOrdersDrawer");
+
+    if (drawer) {
+      if (discountedOrders.length === 0) {
+        drawer.innerHTML = `<div class="discounted-order-meta">No orders with PWD / Senior discount in this period.</div>`;
+      } else {
+        drawer.innerHTML = discountedOrders
+          .map((o) => {
+            const itemsText = (o.items || []).map((i) => `${i.qty}× ${i.name}`).join(", ");
+            const discAmt = Number(o.discountAmount) || 0;
+            const discPct = Number(o.discountPercent) || 0;
+            const pax = Number(o.pwdSeniorCount) || 0;
+            return `
+              <div class="discounted-order-item">
+                <div class="discounted-order-top">
+                  <strong>${escapeHtml(o.customerName)}</strong>
+                  <strong>-${formatPeso(discAmt)} (${discPct.toFixed(2)}%)</strong>
+                </div>
+                <div class="discounted-order-meta">
+                  ${escapeHtml(formatReadableDate(o.orderDate))} • ${escapeHtml(formatReadableTime(o.orderTime))} • ${pax} ID${pax === 1 ? "" : "s"}
+                </div>
+                <div class="discounted-order-meta">${escapeHtml(itemsText)}</div>
+                <div class="discounted-order-actions">
+                  <span>Final Total: <strong>${formatPeso(getOrderTotal(o))}</strong></span>
+                  <button type="button" class="btn-link jump-to-date-btn" data-date="${escapeHtml(o.orderDate || "")}">
+                    View on Calendar →
+                  </button>
+                </div>
+              </div>
+            `;
+          })
+          .join("");
+
+        drawer.querySelectorAll(".jump-to-date-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const dateStr = btn.dataset.date;
+            if (dateStr) {
+              selectedDateStr = dateStr;
+              const [y, m] = dateStr.split("-").map(Number);
+              if (y && m) {
+                calendarYear = y;
+                calendarMonth = m - 1;
+              }
+            }
+            switchTab("calendar");
+          });
+        });
+      }
+    }
+
+    if (toggleBtn && drawer) {
+      toggleBtn.addEventListener("click", () => {
+        const isHidden = drawer.classList.toggle("hidden");
+        toggleBtn.setAttribute("aria-expanded", String(!isHidden));
+      });
+    }
   }
 }
 
@@ -1711,7 +1792,8 @@ function downloadSalesSummaryCsv() {
   let totalRevenue = 0;
   let paidRevenue = 0;
   let unpaidRevenue = 0;
-  let pickupCount = 0;
+  let homePickupCount = 0;
+  let droppingPickupCount = 0;
   let deliveryCount = 0;
   let totalTrays = 0;
   let totalDiscountGiven = 0;
@@ -1728,6 +1810,8 @@ function downloadSalesSummaryCsv() {
     toppingStats[t] = { name: t, qty: 0, revenue: 0 };
   });
 
+  const discountedOrders = [];
+
   periodOrders.forEach((order) => {
     const orderTotal = getOrderTotal(order);
     const orderDiscount = Number(order.discountAmount) || 0;
@@ -1737,12 +1821,15 @@ function downloadSalesSummaryCsv() {
       totalDiscountGiven += orderDiscount;
       discountedOrdersCount += 1;
       discountedPaxCount += orderPwdPax;
+      discountedOrders.push(order);
     }
     if (order.paymentStatus === "Paid") paidRevenue += orderTotal;
     else unpaidRevenue += orderTotal;
 
-    if (order.fulfillmentType === "Delivery") deliveryCount += 1;
-    else pickupCount += 1;
+    const fType = normalizeFulfillmentType(order.fulfillmentType);
+    if (fType === "Delivery") deliveryCount += 1;
+    else if (fType === "Dropping Area Pickup") droppingPickupCount += 1;
+    else homePickupCount += 1;
 
     (order.items || []).forEach((item) => {
       const qty = Number(item.qty) || 1;
@@ -1790,7 +1877,8 @@ function downloadSalesSummaryCsv() {
   lines.push(["Paid Revenue (PHP)", paidRevenue].map(csvCell).join(","));
   lines.push(["Not Yet Paid Revenue (PHP)", unpaidRevenue].map(csvCell).join(","));
   lines.push(["Orders Sold", periodOrders.length].map(csvCell).join(","));
-  lines.push(["Pickup Orders", pickupCount].map(csvCell).join(","));
+  lines.push(["Home Pickup Orders", homePickupCount].map(csvCell).join(","));
+  lines.push(["Dropping Area Pickup Orders", droppingPickupCount].map(csvCell).join(","));
   lines.push(["Delivery Orders", deliveryCount].map(csvCell).join(","));
   lines.push(["Maja Trays Sold", totalTrays].map(csvCell).join(","));
   lines.push("");
