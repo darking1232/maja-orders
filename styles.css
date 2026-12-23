@@ -1716,6 +1716,72 @@ textarea:focus {
   color: var(--text-dark);
 }
 
+.pwd-verify-box {
+  border-top: 1px dashed var(--border-light);
+  padding-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pwd-verify-box code {
+  background: #F3E8E1;
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-size: 0.78rem;
+}
+
+.pwd-verify-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.pwd-verify-row input {
+  flex: 1;
+}
+
+.pwd-verify-row .btn-outline {
+  white-space: nowrap;
+  min-height: 46px;
+}
+
+.pwd-formatted-preview {
+  padding: 8px 12px;
+  border-radius: 9px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  background: var(--green-bg);
+  color: var(--green-text);
+  border: 1px solid var(--green-border);
+}
+
+.pwd-formatted-preview.is-invalid {
+  background: var(--amber-bg);
+  color: var(--amber-text);
+  border-color: var(--amber-border);
+}
+
+.btn-doh-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 11px;
+  background: #EFF6FF;
+  border: 1.5px solid #BFDBFE;
+  color: #1D4ED8;
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.btn-doh-link:hover {
+  background: #DBEAFE;
+}
+
 /* ==================== ITEM PRICING TAB ==================== */
 .price-editor-list {
   display: flex;
