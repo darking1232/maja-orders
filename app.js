@@ -9,6 +9,7 @@ import {
   getFirestore,
   collection,
   addDoc,
+  setDoc,
   updateDoc,
   deleteDoc,
   doc,
@@ -22,7 +23,7 @@ const ALLOWED_EMAILS = [
   "glemorjoaquin@gmail.com",
   "antonetteespenilla123@gmail.com"
 ];
-const MAJA_PRICES = {
+const DEFAULT_MAJA_PRICES = {
   "Medium Creamy Maja Sarap with Cheese": 379,
   "Large Creamy Maja Sarap with Cheese": 579,
   "Medium Ube Maja Sarap with Cheese": 429,
@@ -33,13 +34,16 @@ const MAJA_PRICES = {
   "Large Ube Maja Sarap with Budbud": 649
 };
 
-const TOPPING_PRICES = {
+const DEFAULT_TOPPING_PRICES = {
   "Additional Cheese": 59,
   "Additional Budbud": 69,
   "Additional Corn": 39
 };
 
-const MAJA_CHOICES = Object.keys(MAJA_PRICES);
+let MAJA_PRICES = { ...DEFAULT_MAJA_PRICES };
+let TOPPING_PRICES = { ...DEFAULT_TOPPING_PRICES };
+
+const MAJA_CHOICES = Object.keys(DEFAULT_MAJA_PRICES);
 
 const ORDER_STATUSES = [
   "NEW ORDER",
@@ -52,6 +56,7 @@ const ORDER_STATUSES = [
 ];
 
 const LOCAL_STORAGE_KEY = "baguio_maja_orders_v1";
+const LOCAL_PRICES_KEY = "baguio_maja_prices_v1";
 
 // ==================== STATE ====================
 let orders = [];
@@ -65,6 +70,7 @@ let selectedDateStr = toLocalDateStr(today);
 let db = null;
 let auth = null;
 let unsubscribeOrders = null;
+let unsubscribePricing = null;
 let isDemoMode = false;
 
 let salesPeriod = "all";
@@ -105,7 +111,10 @@ const deliveryAddressInput = document.getElementById("deliveryAddress");
 const deliveryLandmarkInput = document.getElementById("deliveryLandmark");
 const paymentRadios = document.querySelectorAll('input[name="paymentStatus"]');
 const additionalNotesInput = document.getElementById("additionalNotes");
-const toppingCheckboxes = document.querySelectorAll('input[name="additionalToppings"]');
+const orderPwdCountInput = document.getElementById("orderPwdCount");
+const orderPwdMinusBtn = document.getElementById("orderPwdMinusBtn");
+const orderPwdPlusBtn = document.getElementById("orderPwdPlusBtn");
+const orderDiscountNote = document.getElementById("orderDiscountNote");
 const orderTotalPreview = document.getElementById("orderTotalPreview");
 
 // Sales Summary
@@ -125,6 +134,32 @@ const kpiBestSellerSub = document.getElementById("kpiBestSellerSub");
 const flavorLeaderboard = document.getElementById("flavorLeaderboard");
 const fulfillmentBreakdown = document.getElementById("fulfillmentBreakdown");
 const toppingsBreakdown = document.getElementById("toppingsBreakdown");
+const discountsBreakdown = document.getElementById("discountsBreakdown");
+
+// Discount Calculator
+const discountItemsContainer = document.getElementById("discountItemsContainer");
+const addDiscountItemBtn = document.getElementById("addDiscountItemBtn");
+const resetDiscountBtn = document.getElementById("resetDiscountBtn");
+const pwdSeniorCountInput = document.getElementById("pwdSeniorCount");
+const pwdMinusBtn = document.getElementById("pwdMinusBtn");
+const pwdPlusBtn = document.getElementById("pwdPlusBtn");
+const discountPercentResult = document.getElementById("discountPercentResult");
+const discountShareNote = document.getElementById("discountShareNote");
+const discountTotalServings = document.getElementById("discountTotalServings");
+const discountQualifiedCount = document.getElementById("discountQualifiedCount");
+const discountOriginalTotal = document.getElementById("discountOriginalTotal");
+const discountSeniorShare = document.getElementById("discountSeniorShare");
+const discountTotalDeduction = document.getElementById("discountTotalDeduction");
+const discountFinalTotal = document.getElementById("discountFinalTotal");
+const discountFormulaBox = document.getElementById("discountFormulaBox");
+
+// Item Pricing Tab
+const pricesForm = document.getElementById("pricesForm");
+const majaPricesEditor = document.getElementById("majaPricesEditor");
+const toppingPricesEditor = document.getElementById("toppingPricesEditor");
+const resetPricesBtn = document.getElementById("resetPricesBtn");
+const cancelPricesBtn = document.getElementById("cancelPricesBtn");
+const savePricesBtn = document.getElementById("savePricesBtn");
 
 // Calendar
 const todayBtn = document.getElementById("todayBtn");
@@ -160,6 +195,8 @@ function init() {
   setupForm();
   setupCalendarControls();
   setupSalesControls();
+  setupDiscountCalculator();
+  setupItemPricingTab();
   setupConfirmModal();
   setupBackupButton();
   initDataStore();
@@ -177,8 +214,10 @@ function initDataStore() {
     isDemoMode = true;
     connectionBanner.classList.remove("hidden");
     showAppUI();
+    loadPricesFromLocalStorage();
     loadFromLocalStorage();
     renderAll();
+    refreshAllPricingUI();
     return;
   }
 
@@ -204,10 +243,15 @@ function initDataStore() {
         showAppUI();
         signOutBtn.classList.remove("hidden");
         subscribeToOrders();
+        subscribeToPricing();
       } else {
         if (unsubscribeOrders) {
           unsubscribeOrders();
           unsubscribeOrders = null;
+        }
+        if (unsubscribePricing) {
+          unsubscribePricing();
+          unsubscribePricing = null;
         }
         orders = [];
         renderAll();
@@ -322,6 +366,12 @@ function setupNavigation() {
 }
 
 function switchTab(tabName) {
+  if (activeTab === "items" && tabName !== "items" && hasUnsavedPriceChanges()) {
+    highlightUnsavedPrices();
+    showToast("Save or Reset your edited prices before switching tabs.");
+    return;
+  }
+
   activeTab = tabName;
   navButtons.forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.tab === tabName);
@@ -335,6 +385,10 @@ function switchTab(tabName) {
     renderSelectedDayOrders();
   } else if (tabName === "sales") {
     renderSalesSummary();
+  } else if (tabName === "discount") {
+    calculateAndRenderDiscount();
+  } else if (tabName === "items") {
+    renderPricesEditor();
   }
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -358,16 +412,79 @@ function setupForm() {
     radio.addEventListener("change", updateAddressVisibility);
   });
 
-  toppingCheckboxes.forEach((cb) => {
-    cb.addEventListener("change", updateOrderTotalPreview);
-  });
+  if (orderPwdMinusBtn && orderPwdPlusBtn && orderPwdCountInput) {
+    orderPwdMinusBtn.addEventListener("click", () => {
+      const cur = Math.max(0, parseInt(orderPwdCountInput.value, 10) || 0);
+      orderPwdCountInput.value = String(Math.max(0, cur - 1));
+      updateOrderTotalPreview();
+    });
+    orderPwdPlusBtn.addEventListener("click", () => {
+      const cur = Math.max(0, parseInt(orderPwdCountInput.value, 10) || 0);
+      orderPwdCountInput.value = String(Math.min(99, cur + 1));
+      updateOrderTotalPreview();
+    });
+    orderPwdCountInput.addEventListener("input", updateOrderTotalPreview);
+  }
 
   cancelEditBtn.addEventListener("click", resetForm);
 
   orderForm.addEventListener("submit", handleFormSubmit);
 }
 
-function addOrderItemRow(selectedItem = MAJA_CHOICES[0], qty = 1) {
+const TOPPING_ICONS = {
+  "Additional Cheese": "🧀 Cheese",
+  "Additional Budbud": "🥥 Budbud",
+  "Additional Corn": "🌽 Corn"
+};
+
+function createItemToppingsElement(selectedToppings = [], onChange) {
+  const wrap = document.createElement("div");
+  wrap.className = "item-toppings-wrap";
+
+  const label = document.createElement("span");
+  label.className = "item-toppings-label";
+  label.textContent = "Additional Toppings (optional, per tray):";
+  wrap.appendChild(label);
+
+  const row = document.createElement("div");
+  row.className = "item-toppings-row";
+
+  Object.keys(TOPPING_PRICES).forEach((toppingName) => {
+    const chip = document.createElement("label");
+    chip.className = "item-topping-chip";
+
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.className = "item-topping-cb";
+    cb.value = toppingName;
+    cb.checked = selectedToppings.includes(toppingName);
+    cb.addEventListener("change", onChange);
+
+    const span = document.createElement("span");
+    const shortLabel = TOPPING_ICONS[toppingName] || toppingName;
+    span.textContent = `${shortLabel} +₱${TOPPING_PRICES[toppingName]}`;
+
+    chip.appendChild(cb);
+    chip.appendChild(span);
+    row.appendChild(chip);
+  });
+
+  wrap.appendChild(row);
+  return wrap;
+}
+
+function readItemsFromContainer(container) {
+  return Array.from(container.querySelectorAll(".order-item-card")).map((card) => ({
+    name: card.querySelector(".item-select").value,
+    qty: Math.max(1, parseInt(card.querySelector(".item-qty").value, 10) || 1),
+    toppings: Array.from(card.querySelectorAll(".item-topping-cb:checked")).map((cb) => cb.value)
+  }));
+}
+
+function addOrderItemRow(selectedItem = MAJA_CHOICES[0], qty = 1, selectedToppings = []) {
+  const card = document.createElement("div");
+  card.className = "order-item-card";
+
   const row = document.createElement("div");
   row.className = "order-item-row";
 
@@ -402,7 +519,7 @@ function addOrderItemRow(selectedItem = MAJA_CHOICES[0], qty = 1) {
   removeBtn.textContent = "×";
   removeBtn.addEventListener("click", () => {
     if (orderItemsContainer.children.length > 1) {
-      row.remove();
+      card.remove();
       updateRemoveButtonsVisibility();
       updateOrderTotalPreview();
     }
@@ -411,16 +528,19 @@ function addOrderItemRow(selectedItem = MAJA_CHOICES[0], qty = 1) {
   row.appendChild(select);
   row.appendChild(qtyInput);
   row.appendChild(removeBtn);
-  orderItemsContainer.appendChild(row);
+  card.appendChild(row);
+  card.appendChild(createItemToppingsElement(selectedToppings, updateOrderTotalPreview));
+
+  orderItemsContainer.appendChild(card);
   updateRemoveButtonsVisibility();
   updateOrderTotalPreview();
 }
 
 function updateRemoveButtonsVisibility() {
-  const rows = orderItemsContainer.querySelectorAll(".order-item-row");
-  rows.forEach((row) => {
-    const btn = row.querySelector(".remove-item-btn");
-    btn.style.visibility = rows.length > 1 ? "visible" : "hidden";
+  const cards = orderItemsContainer.querySelectorAll(".order-item-card");
+  cards.forEach((card) => {
+    const btn = card.querySelector(".remove-item-btn");
+    btn.style.visibility = cards.length > 1 ? "visible" : "hidden";
   });
 }
 
@@ -454,16 +574,10 @@ async function handleFormSubmit(e) {
   const paymentStatus = getSelectedRadio("paymentStatus");
   const additionalNotes = additionalNotesInput.value.trim();
 
-  const items = Array.from(orderItemsContainer.querySelectorAll(".order-item-row")).map((row) => ({
-    name: row.querySelector(".item-select").value,
-    qty: Math.max(1, parseInt(row.querySelector(".item-qty").value, 10) || 1)
-  }));
-
-  const toppings = Array.from(toppingCheckboxes)
-    .filter((cb) => cb.checked)
-    .map((cb) => cb.value);
-
-  const totalAmount = calculateOrderTotal(items, toppings);
+  const items = readItemsFromContainer(orderItemsContainer);
+  const pwdCount = Math.max(0, parseInt(orderPwdCountInput?.value, 10) || 0);
+  const discountInfo = computeDiscountBreakdown(items, pwdCount, []);
+  const totalAmount = Number(discountInfo.finalTotal.toFixed(2));
 
   if (!customerName) {
     showToast("Please enter the customer's name.");
@@ -503,7 +617,10 @@ async function handleFormSubmit(e) {
     customerName,
     contactNumber,
     items,
-    toppings,
+    toppings: [],
+    pwdSeniorCount: discountInfo.qualifiedCount,
+    discountPercent: Number(discountInfo.effectivePct.toFixed(2)),
+    discountAmount: Number(discountInfo.totalDeduction.toFixed(2)),
     totalAmount,
     fulfillmentType,
     orderDate,
@@ -601,11 +718,8 @@ function resetForm() {
   cancelEditBtn.classList.add("hidden");
 
   orderItemsContainer.innerHTML = "";
+  if (orderPwdCountInput) orderPwdCountInput.value = "0";
   addOrderItemRow();
-
-  toppingCheckboxes.forEach((cb) => {
-    cb.checked = false;
-  });
 
   setSelectedRadio("fulfillmentType", "Pickup");
   updateAddressVisibility();
@@ -625,13 +739,19 @@ function startEditOrder(order) {
   orderItemsContainer.innerHTML = "";
   const items = Array.isArray(order.items) && order.items.length > 0
     ? order.items
-    : [{ name: MAJA_CHOICES[0], qty: 1 }];
-  items.forEach((item) => addOrderItemRow(item.name, item.qty));
-
-  const savedToppings = Array.isArray(order.toppings) ? order.toppings : [];
-  toppingCheckboxes.forEach((cb) => {
-    cb.checked = savedToppings.includes(cb.value);
+    : [{ name: MAJA_CHOICES[0], qty: 1, toppings: [] }];
+  const legacyToppings = Array.isArray(order.toppings) ? order.toppings : [];
+  items.forEach((item, idx) => {
+    const itemToppings = Array.isArray(item.toppings)
+      ? item.toppings
+      : idx === 0
+        ? legacyToppings
+        : [];
+    addOrderItemRow(item.name, item.qty, itemToppings);
   });
+  if (orderPwdCountInput) {
+    orderPwdCountInput.value = String(order.pwdSeniorCount || 0);
+  }
   updateOrderTotalPreview();
 
   setSelectedRadio("fulfillmentType", order.fulfillmentType || "Pickup");
@@ -791,10 +911,15 @@ function createOrderCard(order) {
   const status = order.orderStatus || "NEW ORDER";
 
   const itemsHtml = (order.items || [])
-    .map((item) => `<li><strong>${item.qty}×</strong> ${escapeHtml(item.name)}</li>`)
+    .map((item) => {
+      const itemToppings = Array.isArray(item.toppings) && item.toppings.length > 0
+        ? `<br /><span class="item-topping-tag">+ ${escapeHtml(item.toppings.join(", "))}</span>`
+        : "";
+      return `<li><strong>${item.qty}×</strong> ${escapeHtml(item.name)}${itemToppings}</li>`;
+    })
     .join("");
 
-  const toppingsList = Array.isArray(order.toppings) ? order.toppings : [];
+  const legacyToppingsList = Array.isArray(order.toppings) ? order.toppings : [];
   const orderTotal = getOrderTotal(order);
 
   const statusOptionsHtml = ORDER_STATUSES.map(
@@ -833,8 +958,13 @@ function createOrderCard(order) {
     <ul class="order-items-list">${itemsHtml}</ul>
 
     ${
-      toppingsList.length > 0
-        ? `<div class="order-detail-line"><strong>Toppings:</strong> ${escapeHtml(toppingsList.join(", "))}</div>`
+      legacyToppingsList.length > 0
+        ? `<div class="order-detail-line"><strong>Order Toppings:</strong> ${escapeHtml(legacyToppingsList.join(", "))}</div>`
+        : ""
+    }
+    ${
+      order.pwdSeniorCount > 0 && order.discountAmount > 0
+        ? `<div class="order-detail-line"><strong>PWD / Senior Discount:</strong> ${order.pwdSeniorCount} pax (${Number(order.discountPercent || 0).toFixed(2)}% off, -${formatPeso(order.discountAmount)})</div>`
         : ""
     }
     <div class="order-detail-line"><strong>Total:</strong> ${formatPeso(orderTotal)}${isDelivery ? " <span class=\"optional-tag\">(Delivery fee not yet included)</span>" : ""}</div>
@@ -1086,13 +1216,17 @@ function getNormalizedMajaName(name) {
   return MAJA_CHOICES.find((k) => k.toLowerCase() === lower) || name;
 }
 
-function calculateOrderTotal(items = [], toppings = []) {
-  const itemsSum = items.reduce(
-    (sum, item) => sum + getMajaUnitPrice(item.name) * (Number(item.qty) || 1),
-    0
-  );
-  const toppingsSum = toppings.reduce((sum, t) => sum + (TOPPING_PRICES[t] || 0), 0);
-  return itemsSum + toppingsSum;
+function calculateOrderTotal(items = [], legacyToppings = []) {
+  const itemsSum = items.reduce((sum, item) => {
+    const qty = Number(item.qty) || 1;
+    const itemToppingsSum = (item.toppings || []).reduce(
+      (tSum, t) => tSum + (TOPPING_PRICES[t] || 0),
+      0
+    );
+    return sum + (getMajaUnitPrice(item.name) + itemToppingsSum) * qty;
+  }, 0);
+  const legacyToppingsSum = legacyToppings.reduce((sum, t) => sum + (TOPPING_PRICES[t] || 0), 0);
+  return itemsSum + legacyToppingsSum;
 }
 
 function getOrderTotal(order) {
@@ -1102,20 +1236,52 @@ function getOrderTotal(order) {
   return calculateOrderTotal(order.items || [], order.toppings || []);
 }
 
+function computeDiscountBreakdown(items = [], pwdCount = 0, legacyToppings = []) {
+  const originalTotal = calculateOrderTotal(items, legacyToppings);
+  const totalServings = items.reduce(
+    (sum, i) => sum + getMajaServingsPerTray(i.name) * (Number(i.qty) || 1),
+    0
+  );
+  const enteredCount = Math.max(0, parseInt(pwdCount, 10) || 0);
+  const qualifiedCount = Math.min(enteredCount, totalServings);
+  const seniorShare = totalServings > 0 ? originalTotal * (qualifiedCount / totalServings) : 0;
+  const totalDeduction = seniorShare * 0.20;
+  const effectivePct = originalTotal > 0 ? (totalDeduction / originalTotal) * 100 : 0;
+  const finalTotal = Math.max(0, originalTotal - totalDeduction);
+
+  return {
+    originalTotal,
+    totalServings,
+    enteredCount,
+    qualifiedCount,
+    seniorShare,
+    totalDeduction,
+    effectivePct,
+    finalTotal
+  };
+}
+
 function updateOrderTotalPreview() {
   if (!orderTotalPreview) return;
-  const items = Array.from(orderItemsContainer.querySelectorAll(".order-item-row")).map((row) => ({
-    name: row.querySelector(".item-select").value,
-    qty: Math.max(1, parseInt(row.querySelector(".item-qty").value, 10) || 1)
-  }));
-  const toppings = Array.from(toppingCheckboxes)
-    .filter((cb) => cb.checked)
-    .map((cb) => cb.value);
-  orderTotalPreview.textContent = formatPeso(calculateOrderTotal(items, toppings));
+  const items = readItemsFromContainer(orderItemsContainer);
+  const pwdCount = Math.max(0, parseInt(orderPwdCountInput?.value, 10) || 0);
+  const info = computeDiscountBreakdown(items, pwdCount, []);
+
+  if (orderDiscountNote) {
+    if (info.qualifiedCount === 0) {
+      orderDiscountNote.textContent = "No discount availed";
+    } else {
+      orderDiscountNote.textContent = `${info.qualifiedCount} of ${info.totalServings} servings • ${info.effectivePct.toFixed(2)}% off (-₱${info.totalDeduction.toFixed(2)})`;
+    }
+  }
+
+  orderTotalPreview.textContent = info.qualifiedCount > 0
+    ? `₱${info.finalTotal.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    : formatPeso(info.originalTotal);
 }
 
 function formatPeso(amount) {
-  return `₱${Number(amount || 0).toLocaleString("en-PH")}`;
+  return `₱${Number(amount || 0).toLocaleString("en-PH", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 }
 
 // ==================== SALES SUMMARY LOGIC ====================
@@ -1232,6 +1398,9 @@ function renderSalesSummary() {
   let deliveryCount = 0;
   let totalTrays = 0;
   let totalToppingsCount = 0;
+  let totalDiscountGiven = 0;
+  let discountedOrdersCount = 0;
+  let discountedPaxCount = 0;
 
   const flavorStats = {};
   MAJA_CHOICES.forEach((choice) => {
@@ -1247,7 +1416,14 @@ function renderSalesSummary() {
 
   periodOrders.forEach((order) => {
     const orderTotal = getOrderTotal(order);
+    const orderDiscount = Number(order.discountAmount) || 0;
+    const orderPwdPax = Number(order.pwdSeniorCount) || 0;
     totalRevenue += orderTotal;
+    if (orderDiscount > 0 || orderPwdPax > 0) {
+      totalDiscountGiven += orderDiscount;
+      discountedOrdersCount += 1;
+      discountedPaxCount += orderPwdPax;
+    }
     if (order.paymentStatus === "Paid") {
       paidRevenue += orderTotal;
     } else {
@@ -1266,6 +1442,14 @@ function renderSalesSummary() {
       }
       flavorStats[normName].qty += qty;
       flavorStats[normName].revenue += getMajaUnitPrice(normName) * qty;
+
+      (item.toppings || []).forEach((t) => {
+        totalToppingsCount += qty;
+        if (toppingStats[t]) {
+          toppingStats[t].qty += qty;
+          toppingStats[t].revenue += (TOPPING_PRICES[t] || 0) * qty;
+        }
+      });
     });
 
     (order.toppings || []).forEach((t) => {
@@ -1301,7 +1485,15 @@ function renderSalesSummary() {
   }
 
   renderFlavorLeaderboard(rankedFlavors);
-  renderMiniBreakdowns(pickupCount, deliveryCount, toppingStats);
+  renderMiniBreakdowns(
+    pickupCount,
+    deliveryCount,
+    toppingStats,
+    totalRevenue,
+    totalDiscountGiven,
+    discountedOrdersCount,
+    discountedPaxCount
+  );
   renderSalesCharts(revenueByDate, rankedFlavors, paidRevenue, unpaidRevenue);
 }
 
@@ -1330,7 +1522,15 @@ function renderFlavorLeaderboard(rankedFlavors) {
   });
 }
 
-function renderMiniBreakdowns(pickupCount, deliveryCount, toppingStats) {
+function renderMiniBreakdowns(
+  pickupCount,
+  deliveryCount,
+  toppingStats,
+  netRevenue = 0,
+  totalDiscountGiven = 0,
+  discountedOrdersCount = 0,
+  discountedPaxCount = 0
+) {
   fulfillmentBreakdown.innerHTML = `
     <div class="mini-stat-row">
       <span>🛍️ Pickup Orders</span>
@@ -1352,6 +1552,28 @@ function renderMiniBreakdowns(pickupCount, deliveryCount, toppingStats) {
     `
     )
     .join("");
+
+  if (discountsBreakdown) {
+    const grossRevenue = netRevenue + totalDiscountGiven;
+    discountsBreakdown.innerHTML = `
+      <div class="mini-stat-row">
+        <span>Gross Sales (Before Discount)</span>
+        <strong>${formatPeso(grossRevenue)}</strong>
+      </div>
+      <div class="mini-stat-row">
+        <span>Orders with Discount</span>
+        <strong>${discountedOrdersCount} (${discountedPaxCount} pax)</strong>
+      </div>
+      <div class="mini-stat-row">
+        <span>Total Discount Given</span>
+        <strong>-${formatPeso(totalDiscountGiven)}</strong>
+      </div>
+      <div class="mini-stat-row">
+        <span>Net Revenue (After Discount)</span>
+        <strong>${formatPeso(netRevenue)}</strong>
+      </div>
+    `;
+  }
 }
 
 function renderSalesCharts(revenueByDate, rankedFlavors, paidRevenue, unpaidRevenue) {
@@ -1487,6 +1709,9 @@ function downloadSalesSummaryCsv() {
   let pickupCount = 0;
   let deliveryCount = 0;
   let totalTrays = 0;
+  let totalDiscountGiven = 0;
+  let discountedOrdersCount = 0;
+  let discountedPaxCount = 0;
 
   const flavorStats = {};
   MAJA_CHOICES.forEach((choice) => {
@@ -1500,7 +1725,14 @@ function downloadSalesSummaryCsv() {
 
   periodOrders.forEach((order) => {
     const orderTotal = getOrderTotal(order);
+    const orderDiscount = Number(order.discountAmount) || 0;
+    const orderPwdPax = Number(order.pwdSeniorCount) || 0;
     totalRevenue += orderTotal;
+    if (orderDiscount > 0 || orderPwdPax > 0) {
+      totalDiscountGiven += orderDiscount;
+      discountedOrdersCount += 1;
+      discountedPaxCount += orderPwdPax;
+    }
     if (order.paymentStatus === "Paid") paidRevenue += orderTotal;
     else unpaidRevenue += orderTotal;
 
@@ -1516,6 +1748,13 @@ function downloadSalesSummaryCsv() {
       }
       flavorStats[normName].qty += qty;
       flavorStats[normName].revenue += getMajaUnitPrice(normName) * qty;
+
+      (item.toppings || []).forEach((t) => {
+        if (toppingStats[t]) {
+          toppingStats[t].qty += qty;
+          toppingStats[t].revenue += (TOPPING_PRICES[t] || 0) * qty;
+        }
+      });
     });
 
     (order.toppings || []).forEach((t) => {
@@ -1539,7 +1778,10 @@ function downloadSalesSummaryCsv() {
   lines.push("");
 
   lines.push(["OVERVIEW", "VALUE"].map(csvCell).join(","));
-  lines.push(["Total Revenue (PHP)", totalRevenue].map(csvCell).join(","));
+  lines.push(["Gross Revenue (Before Discount, PHP)", totalRevenue + totalDiscountGiven].map(csvCell).join(","));
+  lines.push(["PWD/Senior Discounts Given (PHP)", totalDiscountGiven].map(csvCell).join(","));
+  lines.push(["Discounted Orders", discountedOrdersCount].map(csvCell).join(","));
+  lines.push(["Net Total Revenue (PHP)", totalRevenue].map(csvCell).join(","));
   lines.push(["Paid Revenue (PHP)", paidRevenue].map(csvCell).join(","));
   lines.push(["Not Yet Paid Revenue (PHP)", unpaidRevenue].map(csvCell).join(","));
   lines.push(["Orders Sold", periodOrders.length].map(csvCell).join(","));
@@ -1560,9 +1802,14 @@ function downloadSalesSummaryCsv() {
   });
   lines.push("");
 
-  lines.push(["DATE", "TIME", "CUSTOMER", "CONTACT", "TYPE", "STATUS", "PAYMENT", "ITEMS", "TOPPINGS", "TOTAL (PHP)"].map(csvCell).join(","));
+  lines.push(["DATE", "TIME", "CUSTOMER", "CONTACT", "TYPE", "STATUS", "PAYMENT", "ITEMS", "TOPPINGS", "DISCOUNT (PHP)", "TOTAL (PHP)"].map(csvCell).join(","));
   periodOrders.forEach((o) => {
-    const itemsText = (o.items || []).map((i) => `${i.qty}x ${i.name}`).join("; ");
+    const itemsText = (o.items || [])
+      .map((i) => {
+        const itTop = Array.isArray(i.toppings) && i.toppings.length > 0 ? ` (+ ${i.toppings.join(", ")})` : "";
+        return `${i.qty}x ${i.name}${itTop}`;
+      })
+      .join("; ");
     const toppingsText = (o.toppings || []).join("; ");
     lines.push(
       [
@@ -1575,6 +1822,7 @@ function downloadSalesSummaryCsv() {
         o.paymentStatus || "Not Yet Paid",
         itemsText,
         toppingsText,
+        Number(o.discountAmount) || 0,
         getOrderTotal(o)
       ]
         .map(csvCell)
@@ -1596,6 +1844,449 @@ function downloadSalesSummaryCsv() {
   URL.revokeObjectURL(url);
 
   showToast(`Sales summary downloaded (${periodOrders.length} orders)`);
+}
+
+// ==================== DISCOUNT CALCULATOR (PH LAW) ====================
+function getMajaServingsPerTray(name) {
+  return String(name || "").trim().toLowerCase().startsWith("large") ? 8 : 5;
+}
+
+function setupDiscountCalculator() {
+  if (!discountItemsContainer) return;
+
+  addDiscountItemRow();
+
+  addDiscountItemBtn.addEventListener("click", () => {
+    addDiscountItemRow();
+  });
+
+  pwdMinusBtn.addEventListener("click", () => {
+    const cur = Math.max(0, parseInt(pwdSeniorCountInput.value, 10) || 0);
+    pwdSeniorCountInput.value = String(Math.max(0, cur - 1));
+    calculateAndRenderDiscount();
+  });
+
+  pwdPlusBtn.addEventListener("click", () => {
+    const cur = Math.max(0, parseInt(pwdSeniorCountInput.value, 10) || 0);
+    pwdSeniorCountInput.value = String(Math.min(99, cur + 1));
+    calculateAndRenderDiscount();
+  });
+
+  pwdSeniorCountInput.addEventListener("input", calculateAndRenderDiscount);
+
+  resetDiscountBtn.addEventListener("click", () => {
+    discountItemsContainer.innerHTML = "";
+    addDiscountItemRow();
+    pwdSeniorCountInput.value = "1";
+    calculateAndRenderDiscount();
+  });
+}
+
+function addDiscountItemRow(selectedItem = MAJA_CHOICES[0], qty = 1, selectedToppings = []) {
+  const card = document.createElement("div");
+  card.className = "order-item-card";
+
+  const row = document.createElement("div");
+  row.className = "order-item-row";
+
+  const select = document.createElement("select");
+  select.className = "item-select";
+  select.setAttribute("aria-label", "Maja flavor and size");
+  MAJA_CHOICES.forEach((choice) => {
+    const opt = document.createElement("option");
+    opt.value = choice;
+    const pax = getMajaServingsPerTray(choice);
+    opt.textContent = `${choice} (₱${MAJA_PRICES[choice]} • ${pax} pax)`;
+    if (choice === selectedItem) opt.selected = true;
+    select.appendChild(opt);
+  });
+  select.addEventListener("change", calculateAndRenderDiscount);
+
+  const qtyInput = document.createElement("input");
+  qtyInput.type = "number";
+  qtyInput.className = "item-qty";
+  qtyInput.min = "1";
+  qtyInput.max = "99";
+  qtyInput.value = String(qty);
+  qtyInput.setAttribute("aria-label", "Quantity");
+  qtyInput.addEventListener("input", calculateAndRenderDiscount);
+
+  const removeBtn = document.createElement("button");
+  removeBtn.type = "button";
+  removeBtn.className = "remove-item-btn";
+  removeBtn.title = "Remove item";
+  removeBtn.setAttribute("aria-label", "Remove item");
+  removeBtn.textContent = "×";
+  removeBtn.addEventListener("click", () => {
+    if (discountItemsContainer.children.length > 1) {
+      card.remove();
+      updateDiscountRemoveButtons();
+      calculateAndRenderDiscount();
+    }
+  });
+
+  row.appendChild(select);
+  row.appendChild(qtyInput);
+  row.appendChild(removeBtn);
+  card.appendChild(row);
+  card.appendChild(createItemToppingsElement(selectedToppings, calculateAndRenderDiscount));
+
+  discountItemsContainer.appendChild(card);
+  updateDiscountRemoveButtons();
+  calculateAndRenderDiscount();
+}
+
+function updateDiscountRemoveButtons() {
+  const cards = discountItemsContainer.querySelectorAll(".order-item-card");
+  cards.forEach((card) => {
+    const btn = card.querySelector(".remove-item-btn");
+    btn.style.visibility = cards.length > 1 ? "visible" : "hidden";
+  });
+}
+
+function calculateAndRenderDiscount() {
+  if (!discountItemsContainer) return;
+
+  const items = readItemsFromContainer(discountItemsContainer);
+  const pwdCount = Math.max(0, parseInt(pwdSeniorCountInput.value, 10) || 0);
+  const {
+    originalTotal,
+    totalServings,
+    enteredCount,
+    qualifiedCount,
+    seniorShare,
+    totalDeduction,
+    effectivePct,
+    finalTotal
+  } = computeDiscountBreakdown(items, pwdCount, []);
+
+  const fmtMoney = (n) =>
+    `₱${Number(n || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  discountPercentResult.textContent = `${effectivePct.toFixed(2)}%`;
+  discountShareNote.textContent =
+    qualifiedCount > 0
+      ? `${qualifiedCount} of ${totalServings} servings (${((qualifiedCount / totalServings) * 100).toFixed(1)}% of order)`
+      : "Enter 1 or more PWD / Senior Citizens";
+
+  discountTotalServings.textContent = `${totalServings} ${totalServings === 1 ? "person" : "persons"}`;
+  discountQualifiedCount.textContent =
+    enteredCount > totalServings
+      ? `${qualifiedCount} (capped at ${totalServings} servings)`
+      : `${qualifiedCount} ${qualifiedCount === 1 ? "person" : "persons"}`;
+  discountOriginalTotal.textContent = fmtMoney(originalTotal);
+  discountSeniorShare.textContent = fmtMoney(seniorShare);
+  discountTotalDeduction.textContent = `-${fmtMoney(totalDeduction)}`;
+  discountFinalTotal.textContent = fmtMoney(finalTotal);
+
+  if (qualifiedCount === 0) {
+    discountFormulaBox.innerHTML =
+      "<strong>BIR Sharing Formula:</strong> No PWD/Senior Citizens entered, so no discount applies.";
+  } else {
+    discountFormulaBox.innerHTML = `
+      <strong>Philippine Law (RA 9994 / RA 10754 &amp; BIR RR 7-2010):</strong><br />
+      1. Senior/PWD Share = ${fmtMoney(originalTotal)} × (${qualifiedCount} ÷ ${totalServings}) = <strong>${fmtMoney(seniorShare)}</strong><br />
+      2. 20% Discount on Share = ${fmtMoney(seniorShare)} × 20% = <strong>${fmtMoney(totalDeduction)}</strong><br />
+      3. Effective Discount % = (${qualifiedCount} ÷ ${totalServings}) × 20% = <strong>${effectivePct.toFixed(2)}%</strong>
+    `;
+  }
+}
+
+// ==================== ITEM PRICING MANAGEMENT ====================
+function subscribeToPricing() {
+  if (unsubscribePricing || !db) return;
+  const pricingRef = doc(db, "settings", "pricing");
+  unsubscribePricing = onSnapshot(
+    pricingRef,
+    (snap) => {
+      if (snap.exists()) {
+        const data = snap.data();
+        if (data.majaPrices) {
+          MAJA_PRICES = { ...DEFAULT_MAJA_PRICES, ...data.majaPrices };
+        }
+        if (data.toppingPrices) {
+          TOPPING_PRICES = { ...DEFAULT_TOPPING_PRICES, ...data.toppingPrices };
+        }
+        refreshAllPricingUI();
+      }
+    },
+    (error) => {
+      console.warn("Pricing sync skipped (check Firestore rules for settings):", error.code);
+    }
+  );
+}
+
+function loadPricesFromLocalStorage() {
+  try {
+    const raw = localStorage.getItem(LOCAL_PRICES_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (parsed.majaPrices) MAJA_PRICES = { ...DEFAULT_MAJA_PRICES, ...parsed.majaPrices };
+    if (parsed.toppingPrices) TOPPING_PRICES = { ...DEFAULT_TOPPING_PRICES, ...parsed.toppingPrices };
+  } catch {
+    MAJA_PRICES = { ...DEFAULT_MAJA_PRICES };
+    TOPPING_PRICES = { ...DEFAULT_TOPPING_PRICES };
+  }
+}
+
+function savePricesToLocalStorage() {
+  try {
+    localStorage.setItem(
+      LOCAL_PRICES_KEY,
+      JSON.stringify({ majaPrices: MAJA_PRICES, toppingPrices: TOPPING_PRICES })
+    );
+  } catch (err) {
+    console.error("LocalStorage price save error:", err);
+  }
+}
+
+function hasUnsavedPriceChanges() {
+  if (!majaPricesEditor || !toppingPricesEditor) return false;
+  let dirty = false;
+
+  majaPricesEditor.querySelectorAll("input[data-item-name]").forEach((input) => {
+    const name = input.dataset.itemName;
+    const val = Math.max(0, parseFloat(input.value) || 0);
+    if (val !== (MAJA_PRICES[name] ?? 0)) dirty = true;
+  });
+
+  toppingPricesEditor.querySelectorAll("input[data-topping-name]").forEach((input) => {
+    const name = input.dataset.toppingName;
+    const val = Math.max(0, parseFloat(input.value) || 0);
+    if (val !== (TOPPING_PRICES[name] ?? 0)) dirty = true;
+  });
+
+  return dirty;
+}
+
+function updatePriceDirtyHighlights() {
+  if (!majaPricesEditor || !toppingPricesEditor) return;
+
+  const markRow = (input, savedPrice) => {
+    const row = input.closest(".price-editor-row");
+    const nameSpan = row?.querySelector(".price-editor-name");
+    if (!row || !nameSpan) return;
+    const val = Math.max(0, parseFloat(input.value) || 0);
+    const isDirty = val !== (savedPrice ?? 0);
+    row.classList.toggle("is-dirty", isDirty);
+    if (!isDirty) row.classList.remove("pulse-alert");
+
+    let tag = nameSpan.querySelector(".price-dirty-tag");
+    if (isDirty) {
+      if (!tag) {
+        tag = document.createElement("span");
+        tag.className = "price-dirty-tag";
+        nameSpan.appendChild(tag);
+      }
+      tag.textContent = `Unsaved (Current: ₱${savedPrice ?? 0})`;
+    } else if (tag) {
+      tag.remove();
+    }
+  };
+
+  majaPricesEditor.querySelectorAll("input[data-item-name]").forEach((input) => {
+    markRow(input, MAJA_PRICES[input.dataset.itemName]);
+  });
+
+  toppingPricesEditor.querySelectorAll("input[data-topping-name]").forEach((input) => {
+    markRow(input, TOPPING_PRICES[input.dataset.toppingName]);
+  });
+
+  if (cancelPricesBtn) {
+    cancelPricesBtn.classList.toggle("hidden", !hasUnsavedPriceChanges());
+  }
+}
+
+function highlightUnsavedPrices() {
+  updatePriceDirtyHighlights();
+  const dirtyRows = document.querySelectorAll("#tab-items .price-editor-row.is-dirty");
+  if (dirtyRows.length > 0) {
+    dirtyRows[0].scrollIntoView({ behavior: "smooth", block: "center" });
+    dirtyRows.forEach((row) => {
+      row.classList.add("pulse-alert");
+      setTimeout(() => row.classList.remove("pulse-alert"), 1600);
+    });
+  }
+}
+
+function setupItemPricingTab() {
+  if (!pricesForm) return;
+  renderPricesEditor();
+
+  pricesForm.addEventListener("input", (e) => {
+    if (e.target && e.target.matches("input[data-item-name], input[data-topping-name]")) {
+      updatePriceDirtyHighlights();
+    }
+  });
+
+  if (cancelPricesBtn) {
+    cancelPricesBtn.addEventListener("click", () => {
+      renderPricesEditor();
+      cancelPricesBtn.classList.add("hidden");
+      showToast("Price changes cancelled.");
+    });
+  }
+
+  pricesForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+
+    const changes = [];
+    const nextMaja = { ...MAJA_PRICES };
+    majaPricesEditor.querySelectorAll("input[data-item-name]").forEach((input) => {
+      const name = input.dataset.itemName;
+      const val = Math.max(0, parseFloat(input.value) || 0);
+      if (val !== (MAJA_PRICES[name] ?? 0)) {
+        changes.push(`• ${name}: ₱${MAJA_PRICES[name] ?? 0} → ₱${val}`);
+      }
+      nextMaja[name] = val;
+    });
+
+    const nextToppings = { ...TOPPING_PRICES };
+    toppingPricesEditor.querySelectorAll("input[data-topping-name]").forEach((input) => {
+      const name = input.dataset.toppingName;
+      const val = Math.max(0, parseFloat(input.value) || 0);
+      if (val !== (TOPPING_PRICES[name] ?? 0)) {
+        changes.push(`• ${name}: ₱${TOPPING_PRICES[name] ?? 0} → ₱${val}`);
+      }
+      nextToppings[name] = val;
+    });
+
+    if (changes.length === 0) {
+      showToast("No price changes detected.");
+      return;
+    }
+
+    const summaryList = changes.join("\n");
+    openDoubleConfirm({
+      icon: "🏷️",
+      isDanger: false,
+      step1Title: "Save Price Changes? (Step 1 of 2)",
+      step1Message: `You are about to update:\n${summaryList}`,
+      step1BtnText: "Yes, Continue",
+      step2Title: "Final Confirmation (Step 2 of 2)",
+      step2Message: `Confirm saving ${changes.length} price ${changes.length === 1 ? "change" : "changes"}?\n${summaryList}`,
+      step2BtnText: "Save Prices",
+      onConfirm: () => persistPrices(nextMaja, nextToppings)
+    });
+  });
+
+  resetPricesBtn.addEventListener("click", () => {
+    openDoubleConfirm({
+      icon: "🏷️",
+      isDanger: false,
+      step1Title: "Reset Item Prices? (Step 1 of 2)",
+      step1Message: "Reset all Maja and topping prices back to the original defaults?",
+      step1BtnText: "Yes, Continue",
+      step2Title: "Final Confirmation (Step 2 of 2)",
+      step2Message: "Confirm resetting all item prices to default values?",
+      step2BtnText: "Reset Prices",
+      onConfirm: () => persistPrices({ ...DEFAULT_MAJA_PRICES }, { ...DEFAULT_TOPPING_PRICES })
+    });
+  });
+}
+
+async function persistPrices(nextMaja, nextToppings) {
+  savePricesBtn.disabled = true;
+  savePricesBtn.querySelector("span").textContent = "Saving...";
+
+  try {
+    MAJA_PRICES = nextMaja;
+    TOPPING_PRICES = nextToppings;
+
+    if (isDemoMode) {
+      savePricesToLocalStorage();
+    } else {
+      await setDoc(doc(db, "settings", "pricing"), {
+        majaPrices: MAJA_PRICES,
+        toppingPrices: TOPPING_PRICES,
+        updatedAt: serverTimestamp()
+      });
+    }
+
+    refreshAllPricingUI();
+    showToast("Prices saved & synced!");
+  } catch (err) {
+    console.error("Save prices error:", err);
+    showToast("Could not save to Firebase. Check Firestore rules for 'settings'.");
+  } finally {
+    savePricesBtn.disabled = false;
+    savePricesBtn.querySelector("span").textContent = "Save Prices";
+  }
+}
+
+function renderPricesEditor() {
+  if (!majaPricesEditor || !toppingPricesEditor) return;
+
+  majaPricesEditor.innerHTML = MAJA_CHOICES.map(
+    (name) => `
+      <div class="price-editor-row">
+        <span class="price-editor-name">${escapeHtml(name)}</span>
+        <div class="price-input-wrap">
+          <span class="price-currency">₱</span>
+          <input type="number" min="0" step="1" data-item-name="${escapeHtml(name)}" value="${MAJA_PRICES[name] ?? 0}" inputmode="numeric" />
+        </div>
+      </div>
+    `
+  ).join("");
+
+  toppingPricesEditor.innerHTML = Object.keys(DEFAULT_TOPPING_PRICES)
+    .map(
+      (name) => `
+      <div class="price-editor-row">
+        <span class="price-editor-name">${escapeHtml(name)}</span>
+        <div class="price-input-wrap">
+          <span class="price-currency">₱</span>
+          <input type="number" min="0" step="1" data-topping-name="${escapeHtml(name)}" value="${TOPPING_PRICES[name] ?? 0}" inputmode="numeric" />
+        </div>
+      </div>
+    `
+    )
+    .join("");
+}
+
+function refreshAllPricingUI() {
+  // Update Orders tab selects & topping labels
+  if (orderItemsContainer) {
+    orderItemsContainer.querySelectorAll(".order-item-card").forEach((card) => {
+      const sel = card.querySelector(".item-select");
+      Array.from(sel.options).forEach((opt) => {
+        opt.textContent = `${opt.value} (₱${MAJA_PRICES[opt.value] ?? 0})`;
+      });
+      card.querySelectorAll(".item-topping-chip").forEach((chip) => {
+        const cb = chip.querySelector(".item-topping-cb");
+        const span = chip.querySelector("span");
+        if (cb && span) {
+          const shortLabel = TOPPING_ICONS[cb.value] || cb.value;
+          span.textContent = `${shortLabel} +₱${TOPPING_PRICES[cb.value] ?? 0}`;
+        }
+      });
+    });
+  }
+
+  // Update Discount Calculator selects & topping labels
+  if (discountItemsContainer) {
+    discountItemsContainer.querySelectorAll(".order-item-card").forEach((card) => {
+      const sel = card.querySelector(".item-select");
+      Array.from(sel.options).forEach((opt) => {
+        const pax = getMajaServingsPerTray(opt.value);
+        opt.textContent = `${opt.value} (₱${MAJA_PRICES[opt.value] ?? 0} • ${pax} pax)`;
+      });
+      card.querySelectorAll(".item-topping-chip").forEach((chip) => {
+        const cb = chip.querySelector(".item-topping-cb");
+        const span = chip.querySelector("span");
+        if (cb && span) {
+          const shortLabel = TOPPING_ICONS[cb.value] || cb.value;
+          span.textContent = `${shortLabel} +₱${TOPPING_PRICES[cb.value] ?? 0}`;
+        }
+      });
+    });
+  }
+
+  renderPricesEditor();
+  if (cancelPricesBtn) cancelPricesBtn.classList.add("hidden");
+  updateOrderTotalPreview();
+  calculateAndRenderDiscount();
+  if (activeTab === "sales") renderSalesSummary();
 }
 
 // ==================== HELPERS ====================
