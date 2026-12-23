@@ -594,6 +594,16 @@ textarea:focus {
   border-radius: 12px;
 }
 
+.fulfillment-control {
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 520px) {
+  .fulfillment-control {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
 .segmented-control input[type="radio"] {
   position: absolute;
   opacity: 0;
@@ -623,10 +633,16 @@ textarea:focus {
   box-shadow: 0 2px 6px rgba(31, 23, 21, 0.08);
 }
 
-#typePickup:checked + label {
+#typeHomePickup:checked + label {
   background: #2563EB;
   color: #FFFFFF;
   box-shadow: 0 3px 10px rgba(37, 99, 235, 0.32);
+}
+
+#typeDroppingPickup:checked + label {
+  background: #7C3AED;
+  color: #FFFFFF;
+  box-shadow: 0 3px 10px rgba(124, 58, 237, 0.32);
 }
 
 #typeDelivery:checked + label {
@@ -810,6 +826,10 @@ textarea:focus {
   border-left-color: #2563EB;
 }
 
+.order-card.card-dropping {
+  border-left-color: #7C3AED;
+}
+
 .order-card.card-delivery {
   border-left-color: #EA580C;
 }
@@ -863,6 +883,15 @@ textarea:focus {
   text-transform: uppercase;
   letter-spacing: 0.03em;
   box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
+}
+
+.badge-dropping {
+  background: #7C3AED;
+  color: #FFFFFF;
+  border: 1px solid #6D28D9;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  box-shadow: 0 2px 6px rgba(124, 58, 237, 0.25);
 }
 
 .badge-delivery {
@@ -1580,6 +1609,60 @@ textarea:focus {
 .mini-stat-row strong {
   font-weight: 800;
   color: var(--text-dark);
+}
+
+.mini-stat-btn {
+  width: 100%;
+  font-family: inherit;
+  cursor: pointer;
+  border-color: var(--brand-orange);
+  background: #FFF7ED;
+  transition: background-color 0.15s ease;
+}
+
+.mini-stat-btn:hover {
+  background: #FFEDD5;
+}
+
+.discounted-orders-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  background: #FFFBF7;
+  border: 1px dashed var(--border-light);
+}
+
+.discounted-order-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  background: #FFFFFF;
+  border: 1px solid var(--border-light);
+  font-size: 0.82rem;
+}
+
+.discounted-order-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.discounted-order-meta {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+
+.discounted-order-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
 }
 
 /* ==================== DISCOUNT CALCULATOR TAB ==================== */
